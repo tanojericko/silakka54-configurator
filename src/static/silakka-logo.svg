@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- Silakka (Baltic herring): the Silakka54 Configurator mark -->
+  <defs>
+    <linearGradient id="silakkaFill" x1="6" y1="16" x2="58" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FE007C"/>
+      <stop offset="1" stop-color="#6B14F9"/>
+    </linearGradient>
+  </defs>
+  <path d="M5 32c8-11 19-16 31-16 7 0 12 3 16 7l7-7v32l-7-7c-4 4-9 7-16 7-12 0-23-5-31-16z" fill="url(#silakkaFill)"/>
+  <path d="M22 22c3 6 3 14 0 20" stroke="#fff" stroke-opacity=".55" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M30 20c3 7 3 17 0 24" stroke="#fff" stroke-opacity=".35" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="14" cy="29" r="2.6" fill="#fff"/>
+</svg>

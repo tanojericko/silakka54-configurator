@@ -1,0 +1,188 @@
+/* eslint-disable no-bitwise */
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import ViaKeyboard, { ViaHIDDevice } from "./ViaKeyboard";
+import { GRID_TO_MATRIX, COLUMNS, MATRIX_COLS, MATRIX_ROWS } from "../hardware-silakka54/layout";
+
+vi.mock("electron-log/renderer", () => ({ default: { info: vi.fn(), warn: vi.fn(), debug: vi.fn() } }));
+vi.mock("../hardware-silakka54/components/Keymap", () => ({ default: (): null => null }));
+
+const LAYERS = 8;
+
+/* The Silakka54 vial keymap, layer 0, as LAYOUT() lists it (QMK codes). */
+const KC = {
+  ESC: 0x29,
+  TAB: 0x2b,
+  LCTL: 0xe0,
+  LSFT: 0xe1,
+  MINS: 0x2d,
+  BSPC: 0x2a,
+  QUOT: 0x34,
+  RSFT: 0xe5,
+  LGUI: 0xe3,
+  SPC: 0x2c,
+  ENT: 0x28,
+  RCTL: 0xe4,
+  RALT: 0xe6,
+  SCLN: 0x33,
+  COMM: 0x36,
+  DOT: 0x37,
+  SLSH: 0x38,
+};
+const MO1 = 0x5221;
+
+/* A VIA keyboard with a 10x6 matrix: answers the commands ViaKeyboard sends. */
+class FakeVia {
+  eeprom = new Uint8Array(LAYERS * MATRIX_ROWS * MATRIX_COLS * 2);
+  sets: number[][] = [];
+  opened = false;
+  listeners: Array<(e: { data: DataView }) => void> = [];
+  vendorId = 0xfeed;
+  productId = 0x1212;
+  productName = "silakka54";
+  collections = [{ usagePage: 0xff60, usage: 0x61 }];
+
+  setKey(l: number, r: number, c: number, q: number) {
+    const i = ((l * MATRIX_ROWS + r) * MATRIX_COLS + c) * 2;
+    this.eeprom[i] = q >> 8;
+    this.eeprom[i + 1] = q & 0xff;
+  }
+
+  getKey(l: number, r: number, c: number) {
+    const i = ((l * MATRIX_ROWS + r) * MATRIX_COLS + c) * 2;
+    return (this.eeprom[i] << 8) | this.eeprom[i + 1];
+  }
+
+  open = async () => {
+    this.opened = true;
+  };
+
+  close = async () => {
+    this.opened = false;
+  };
+
+  addEventListener = (_: string, fn: (e: { data: DataView }) => void) => this.listeners.push(fn);
+
+  removeEventListener = (_: string, fn: (e: { data: DataView }) => void) => {
+    this.listeners = this.listeners.filter(l => l !== fn);
+  };
+
+  sendReport = async (_id: number, data: Uint8Array) => {
+    const resp = new Uint8Array(32);
+    resp.set(data);
+    switch (data[0]) {
+      case 0x01:
+        resp[1] = 0;
+        resp[2] = 9;
+        break;
+      case 0xfe: // vial get keyboard id: protocol 6, uid 0102030405060708
+        resp.set([6, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
+        break;
+      case 0x11:
+        resp[1] = LAYERS;
+        break;
+      case 0x12: {
+        const offset = (data[1] << 8) | data[2];
+        resp.set(this.eeprom.slice(offset, offset + data[3]), 4);
+        break;
+      }
+      case 0x05:
+        this.sets.push([data[1], data[2], data[3], (data[4] << 8) | data[5]]);
+        this.setKey(data[1], data[2], data[3], (data[4] << 8) | data[5]);
+        break;
+      default:
+        resp[0] = 0xff;
+    }
+    setTimeout(() => this.listeners.forEach(l => l({ data: new DataView(resp.buffer) })), 0);
+  };
+}
+
+const loadDefaultKeymap = (fake: FakeVia) => {
+  // left half rows 0-3 col 0..5, right half rows 5-8 with mirrored columns
+  const left = [
+    [KC.ESC, 0x1e, 0x1f, 0x20, 0x21, 0x22],
+    [KC.TAB, 0x14, 0x1a, 0x08, 0x15, 0x17],
+    [KC.LCTL, 0x04, 0x16, 0x07, 0x09, 0x0a],
+    [KC.LSFT, 0x1d, 0x1b, 0x06, 0x19, 0x05],
+  ];
+  const right = [
+    [0x23, 0x24, 0x25, 0x26, 0x27, KC.MINS],
+    [0x1c, 0x18, 0x0c, 0x12, 0x13, KC.BSPC],
+    [0x0b, 0x0d, 0x0e, 0x0f, KC.SCLN, KC.QUOT],
+    [0x11, 0x10, KC.COMM, KC.DOT, KC.SLSH, KC.RSFT],
+  ];
+  left.forEach((row, r) => row.forEach((q, c) => fake.setKey(0, r, c, q)));
+  right.forEach((row, r) => row.forEach((q, i) => fake.setKey(0, r + 5, 5 - i, q)));
+  [KC.LGUI, MO1, KC.SPC].forEach((q, i) => fake.setKey(0, 4, 3 + i, q));
+  [KC.ENT, KC.RCTL, KC.RALT].forEach((q, i) => fake.setKey(0, 9, 5 - i, q));
+  for (let l = 1; l < LAYERS; l += 1)
+    for (let r = 0; r < MATRIX_ROWS; r += 1) for (let c = 0; c < MATRIX_COLS; c += 1) fake.setKey(l, r, c, 0x0001);
+};
+
+describe("ViaKeyboard on a Silakka54", () => {
+  let fake: FakeVia;
+  let via: ViaKeyboard;
+  const grid = (r: number, c: number) => r * COLUMNS + c;
+
+  beforeEach(async () => {
+    fake = new FakeVia();
+    loadDefaultKeymap(fake);
+    const { default: Silakka54 } = await import("../hardware-silakka54");
+    const dev = fake as unknown as ViaHIDDevice;
+    dev.device = Silakka54;
+    via = new ViaKeyboard(dev);
+    expect(await via.probe()).toBe(true);
+  });
+
+  it("identifies the keyboard by its Vial uid", () => {
+    expect(via.serialNumber).toBe("via-0102030405060708");
+    expect(via.layerCount).toBe(LAYERS);
+    expect(via.vialProtocol).toBe(6);
+  });
+
+  it("lays the keymap out on Bazecor's grid, left to right as the user sees it", async () => {
+    const codes = (await via.request("keymap.custom", [])).split(" ").map(Number);
+    expect(codes).toHaveLength(LAYERS * 60);
+    expect(codes[grid(0, 0)]).toBe(KC.ESC);
+    expect(codes[grid(0, 5)]).toBe(0x22); // 5
+    expect(codes[grid(0, 6)]).toBe(0x23); // 6: inner right key
+    expect(codes[grid(0, 11)]).toBe(KC.MINS);
+    expect(codes[grid(3, 11)]).toBe(KC.RSFT);
+    expect(codes[grid(4, 3)]).toBe(KC.LGUI);
+    expect(codes[grid(4, 4)]).toBe(17451); // MO(1) -> "Shift to layer 2"
+    expect(codes[grid(4, 6)]).toBe(KC.ENT);
+    expect(codes[grid(4, 8)]).toBe(KC.RALT);
+    expect(codes[grid(4, 0)]).toBe(0); // no key there
+    expect(codes[60 + grid(1, 1)]).toBe(65535); // layer 2 is transparent
+  });
+
+  it("writes back only the keys that changed, at their matrix position", async () => {
+    const codes = (await via.request("keymap.custom", [])).split(" ").map(Number);
+    codes[grid(2, 7)] = 51474 + 0x0d; // right home row J -> "Layer #2 / J" = LT(1, KC_J)
+    codes[60 + grid(0, 0)] = 0x0100 | 0x06; // layer 2 ESC spot -> Ctrl+C
+    await via.request("keymap.custom", codes.map(String));
+    expect(fake.sets).toEqual([
+      [0, 7, 4, 0x410d],
+      [1, 0, 0, 0x0106],
+    ]);
+    // and a second save with nothing new sends nothing
+    fake.sets = [];
+    await via.request("keymap.custom", codes.map(String));
+    expect(fake.sets).toEqual([]);
+  });
+
+  it("leaves a QMK-only key alone when the user doesn't touch it", async () => {
+    fake.setKey(0, 0, 0, 0x7c00); // QK_BOOT on ESC
+    const codes = (await via.request("keymap.custom", [])).split(" ").map(Number);
+    expect(codes[grid(0, 0)]).toBeGreaterThanOrEqual(0xe000);
+    codes[grid(0, 1)] = 0x1e | 0x0800; // shift+1 on the "1" key
+    await via.request("keymap.custom", codes.map(String));
+    expect(fake.sets).toEqual([[0, 0, 1, 0x021e]]);
+    expect(fake.getKey(0, 0, 0)).toBe(0x7c00);
+  });
+
+  it("maps every grid key to a unique matrix position", () => {
+    const used = GRID_TO_MATRIX.filter(Boolean).map(p => p.join(","));
+    expect(used).toHaveLength(54);
+    expect(new Set(used).size).toBe(54);
+  });
+});

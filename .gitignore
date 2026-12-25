@@ -1,0 +1,22 @@
+# dependencies
+node_modules/
+
+# build output
+dist-web/
+coverage/
+
+# logs and caches
+*.log
+.eslintcache
+*.tsbuildinfo
+.cache/
+
+# editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# local environment
+.env
+.env.*

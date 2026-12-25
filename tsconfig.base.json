@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "esModuleInterop": true,
+    "jsx": "react-jsx",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "forceConsistentCasingInFileNames": true,
+    "maxNodeModuleJsDepth": 0,
+    "noEmit": true,
+    "paths": {
+      "@Assets/*": ["src/static/*"],
+      "@Renderer/*": ["src/renderer/*"],
+      "@Types/*": ["src/renderer/types/*"],
+      "electron": ["src/web/shims/electron.ts"],
+      "electron-log/renderer": ["src/web/shims/electron-log.ts"],
+      "electron-log": ["src/web/shims/electron-log.ts"],
+      "electron-store": ["src/web/shims/electron-store.ts"],
+      "react": ["./node_modules/@types/react"]
+    },
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "sourceMap": true,
+    "target": "ES6"
+  },
+  "include": ["src/**/*"]
+}

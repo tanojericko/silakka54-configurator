@@ -1,0 +1,1549 @@
+/* eslint-disable no-bitwise */
+/* eslint-disable no-console */
+// -*- mode: js-jsx -*-
+/* Bazecor -- Kaleidoscope Command Center
+ * Copyright (C) 2018, 2019  Keyboardio, Inc.
+ * Copyright (C) 2020, 2024  Dygma Lab S.L.
+ *
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, version 3.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+import React, { MouseEvent, useCallback, useEffect, useMemo, useState, useRef } from "react";
+import Styled from "styled-components";
+
+import { keyboardCanvasStyles } from "@Renderer/modules/KeyboardCanvas/keyboardCanvasStyles";
+import { comboBadgeStyles } from "@Renderer/modules/KeyboardCanvas/comboBadges";
+import { ComboType } from "@Renderer/types/combos";
+import { motion } from "framer-motion";
+import { toast } from "react-toastify";
+import { ipcRenderer } from "electron";
+import fs from "fs";
+import log from "electron-log/renderer";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@Renderer/components/atoms/Dialog";
+import ToastMessage from "@Renderer/components/atoms/ToastMessage";
+import { CopyFromDialog } from "@Renderer/components/molecules/CustomModal/CopyFromDialog";
+import { useDevice } from "@Renderer/DeviceContext";
+
+// Types
+import { LayerType, Neuron } from "@Renderer/types/neurons";
+import { ColormapType, KeymapType, KeyType, LayoutEditorProps, PaletteType, SegmentedKeyType } from "@Renderer/types/layout";
+import { SuperkeysType } from "@Renderer/types/superkeys";
+import { MacrosType } from "@Renderer/types/macros";
+import { DeviceClass } from "@Renderer/types/devices";
+
+// Modules
+import { PageHeader } from "@Renderer/modules/PageHeader";
+import ColorEditor from "@Renderer/modules/ColorEditor";
+import { KeyPickerKeyboard } from "@Renderer/modules/KeyPickerKeyboard";
+
+// Components
+import LayerSelector from "@Renderer/components/organisms/Select/LayerSelector";
+import { Button } from "@Renderer/components/atoms/Button";
+import { IconArrowDownWithLine, IconArrowUpWithLine, IconColorPalette } from "@Renderer/components/atoms/icons";
+import LoaderLayout from "@Renderer/components/atoms/loader/loaderLayout";
+import { i18n } from "@Renderer/i18n";
+
+import Store from "@Renderer/utils/Store";
+import getLanguage from "@Renderer/utils/language";
+import boardKeyLabel from "@Renderer/utils/boardKeyLabel";
+import { ClearLayerDialog } from "@Renderer/components/molecules/CustomModal/ClearLayerDialog";
+import { ComboBreakDialog } from "@Renderer/components/molecules/CustomModal/ComboBreakDialog";
+import { DygmaDeviceInfoType } from "@Renderer/types/dygmaDefs";
+import BlankTable from "../../api/keymap/db/blanks";
+import Keymap, { KeymapDB } from "../../api/keymap";
+import { rgb2w } from "../../api/color";
+import {
+  convertColormapRtoR2,
+  convertKeymapRtoR2,
+  parseColormapRaw,
+  parseKeymapRaw,
+  parseCombosRaw,
+  parseMacrosRaw,
+  parsePaletteRaw,
+  parseSuperkeysRaw,
+  serializeKeymap,
+} from "../../api/parsers";
+import { ComboBreakReason, comboBreakReason, combosAtPosition, isLegacyCombosReply } from "../../api/parsers/combos";
+
+const store = Store.getStore();
+
+const Styles = Styled.div`
+.keyboard-editor {
+  // min-height: 100vh;
+  height: inherit;
+  display: flex;
+  flex-flow: column;
+  .title-row {
+    // margin-bottom: 40px;
+  }
+
+  .keyconfig {
+    position: absolute;
+    bottom: 0;
+  }
+  .centerSpinner{
+    z-index: 199;
+    position: absolute;
+    margin-left: 40vw;
+    margin-top: 25vh;
+    font-size: 3em;
+  }
+  .cancelButton{
+    float: right;
+  }
+}
+.buttons-row {
+  position: fixed;
+  bottom: 20px;
+  flex-flow: nowrap;
+  height: fit-content;
+  padding: 0;
+  margin: 0px 15px;
+  width: fit-content;
+  padding: 4px;
+  background: ${({ theme }) => theme.styles.toggleButton.background};
+  border-radius: 6px;
+  button.btn {
+    background: transparent;
+  }
+  button.btn + button.btn {
+    margin-left: 4px;
+  }
+}
+.layer-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  // height: 100%;
+}
+
+${keyboardCanvasStyles}
+
+`;
+
+type ModeType = "keyboard" | "color";
+
+const LayoutEditor = (props: LayoutEditorProps) => {
+  const defaultLayerNames = useMemo(
+    () => [
+      {
+        id: 0,
+        name: "L1",
+      },
+      {
+        id: 1,
+        name: "L2",
+      },
+      {
+        id: 2,
+        name: "L3",
+      },
+      {
+        id: 3,
+        name: "L4",
+      },
+      {
+        id: 4,
+        name: "L5",
+      },
+      {
+        id: 5,
+        name: "L6",
+      },
+      {
+        id: 6,
+        name: "L7",
+      },
+      {
+        id: 7,
+        name: "L8",
+      },
+      {
+        id: 8,
+        name: "L9",
+      },
+      {
+        id: 9,
+        name: "L10",
+      },
+    ],
+    [],
+  );
+
+  const [mouseWheel, setMouseWheel] = useState(0);
+  const [currentLayer, setCurrentLayer] = useState(0);
+  const [previousLayer, setPreviousLayer] = useState(0);
+  const [layerNames, setLayerNames] = useState([]);
+  const [neuronID, setNeuronID] = useState("");
+  const [currentKeyIndex, setCurrentKeyIndex] = useState(-1);
+  const [currentLedIndex, setCurrentLedIndex] = useState(-1);
+  const [keymap, setKeymap] = useState<KeymapType>({
+    custom: [],
+    default: [],
+    onlyCustom: false,
+  });
+  const [palette, setPalette] = useState([]);
+  const [colorMap, setColorMap] = useState([]);
+  const [macros, setMacros] = useState<MacrosType[]>();
+  const [superkeys, setSuperkeys] = useState<SuperkeysType[]>();
+  const [combos, setCombos] = useState<ComboType[]>([]);
+  /* Set while the break-combo warning is up; holds what "Undo" puts back. */
+  const [comboBreak, setComboBreak] = useState<{
+    reason: ComboBreakReason;
+    comboIndexes: number[];
+    layer: number;
+    keyIndex: number;
+    previousKeyCode: number;
+  } | null>(null);
+
+  const [modified, setModified] = useState(false);
+  const [modeselect, setModeselect] = useState<ModeType>("keyboard");
+  const [deviceName, setDeviceName] = useState("");
+  const [clearConfirmationOpen, setClearConfirmationOpen] = useState(false);
+  const [copyFromOpen, setCopyFromOpen] = useState(false);
+  const [isMultiSelected, setIsMultiSelected] = useState(false);
+  const [isColorButtonSelected, setIsColorButtonSelected] = useState(false);
+  const [currentLanguageLayout, setCurrentLanguageLayout] = useState("english");
+  const [showMacroModal, setShowMacroModal] = useState(false);
+  const [leftSideModified, setLeftSideModified] = useState(false);
+  const [isWireless, setIsWireless] = useState(false);
+
+  const [selectedPaletteColor, setSelectedPaletteColor] = useState(-1);
+
+  const scanned = useRef(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const { state } = useDevice();
+  const [layerData, setLayerData] = useState<Array<KeyType>>([]);
+  const [isReadOnly, setIsReadOnly] = useState(false);
+  const [showDefaults, setShowDefaults] = useState(false);
+  const [ledIndexStart, setLedIndexStart] = useState(80);
+  const [scanningStep, setScanningStep] = useState(0);
+  const [keymapDB, setkeymapDB] = useState(new KeymapDB());
+  const {
+    darkMode,
+    cancelContext,
+    setLoading,
+    onDisconnect,
+    startContext,
+    inContext,
+    restoredOk,
+    handleSetRestoredOk,
+    saveButtonRef,
+    discardChangesButtonRef,
+  } = props;
+
+  const layoutEditorContainerRef = useRef(null);
+
+  const onLayerNameChange = (newName: string) => {
+    const slicedLayerNames = layerNames.slice();
+    slicedLayerNames[currentLayer] = {
+      id: currentLayer,
+      name: newName,
+    };
+    setLayerNames(slicedLayerNames);
+    const neurons = store.get("neurons") as Neuron[];
+    log.info(`changed layer ${currentLayer} name to: ${newName}`, slicedLayerNames, neuronID, neurons);
+    neurons[neurons.findIndex(x => x.id === neuronID)].layers = slicedLayerNames;
+    store.set("neurons", neurons);
+  };
+
+  const getColormap = useCallback(async (): Promise<ColormapType> => {
+    const { currentDevice } = state;
+    // Calculate total LEDs: keyboard LEDs + underglow LEDs
+    const keyboardLEDs = currentDevice.device.keyboard.ledsLeft.length + currentDevice.device.keyboard.ledsRight.length;
+
+    // For underglow, prefer using ledsLeft/ledsRight arrays if available and not empty, otherwise fall back to rows * columns
+    let underglowLEDs = 0;
+    if (
+      currentDevice.device.keyboardUnderglow.ledsLeft?.length > 0 ||
+      currentDevice.device.keyboardUnderglow.ledsRight?.length > 0
+    ) {
+      underglowLEDs =
+        (currentDevice.device.keyboardUnderglow.ledsLeft?.length || 0) +
+        (currentDevice.device.keyboardUnderglow.ledsRight?.length || 0);
+    } else {
+      underglowLEDs = currentDevice.device.keyboardUnderglow.rows * currentDevice.device.keyboardUnderglow.columns;
+    }
+
+    const layerSize = keyboardLEDs + underglowLEDs;
+    const paletteData = (await currentDevice?.command("palette")) as string;
+    const colorMapData = (await currentDevice?.command("colormap.map")) as string;
+
+    const plette = parsePaletteRaw(paletteData, currentDevice?.device.RGBWMode);
+    log.info("PARSED PALETTE: ", paletteData, plette, currentDevice?.device.RGBWMode);
+    const colMap = parseColormapRaw(colorMapData, layerSize);
+    log.info("PARSED COLORMAP: ", colorMapData, layerSize, "keyboardLEDs:", keyboardLEDs, "underglowLEDs:", underglowLEDs);
+
+    return {
+      palette: plette,
+      colorMap: colMap,
+    };
+  }, [state]);
+
+  const flatten = (arr: Array<unknown>) => [].concat(...arr);
+
+  const updatePalette = async (device: DeviceClass, plette: PaletteType[]) => {
+    let args: string[];
+    if (state.currentDevice?.device.RGBWMode !== true) {
+      args = flatten(plette.map(color => [color.r, color.g, color.b])).map(v => v.toString());
+    } else {
+      const paletteAux = plette.map(color => {
+        const aux = rgb2w({ r: color.r, g: color.g, b: color.b });
+        return aux;
+      });
+      args = flatten(paletteAux.map(color => [color.r, color.g, color.b, color.w])).map(v => v.toString());
+      // log.info(plette, paletteAux, args);
+    }
+
+    const result = await device.command("palette", ...args);
+    return result;
+  };
+
+  const updateColormap = async (device: DeviceClass, colormap: number[][]) => {
+    const args = flatten(colormap).map(v => v.toString());
+    const result = await device.command("colormap.map", ...args);
+    return result;
+  };
+
+  const AnalizeChipID = useCallback(
+    async (CID: string) => {
+      const { currentDevice } = state;
+      let neurons = store.get("neurons") as Neuron[];
+      let finalNeuron;
+      log.info("Neuron ID", CID, neurons.length);
+      if (neurons === undefined) {
+        neurons = [];
+      }
+      if (neurons.some(n => n.id === CID)) {
+        finalNeuron = neurons.find(n => n.id === CID);
+      }
+      const neuron: Neuron = {
+        id: "",
+        name: "",
+        layers: new Array<LayerType>(),
+        macros: new Array<MacrosType>(),
+        superkeys: new Array<SuperkeysType>(),
+      };
+      setScanningStep(2);
+      if (!neurons.some(n => n.id === CID) && neurons.length === 0) {
+        neuron.id = CID;
+        neuron.name = currentDevice?.device.info.product;
+        neuron.layers = store.get("layerNames") !== undefined ? (store.get("layerNames") as Array<LayerType>) : defaultLayerNames;
+        neuron.macros = store.get("macros") !== undefined ? (store.get("macros") as Array<MacrosType>) : [];
+        neuron.superkeys = store.get("superkeys") !== undefined ? (store.get("superkeys") as Array<SuperkeysType>) : [];
+        log.info("New neuron", neuron);
+        neurons = neurons.concat(neuron);
+        store.set("neurons", neurons);
+        finalNeuron = neuron;
+      }
+      if (!neurons.some(n => n.id === CID) && neurons.length > 0) {
+        // An additional Neuron always starts without names of its own.
+        neuron.id = CID;
+        neuron.name = currentDevice?.device.info.product;
+        neuron.layers = defaultLayerNames;
+        neuron.macros = [];
+        neuron.superkeys = [];
+        log.info("Additional neuron", neuron);
+        neurons = neurons.concat(neuron);
+        store.set("neurons", neurons);
+        finalNeuron = neuron;
+      }
+      log.info("Final neuron", finalNeuron);
+      const neuronData = {
+        neurons,
+        neuronID: neurons.findIndex(n => n.id === CID),
+        layerNames: finalNeuron.layers,
+        storedMacros: finalNeuron.macros,
+        storedSuper: finalNeuron.superkeys,
+        storedCombos: finalNeuron.combos ?? [],
+      };
+      log.info("connected to: ", neuronData.neuronID);
+      setLayerNames(finalNeuron.layers);
+      return neuronData;
+    },
+    [defaultLayerNames, state],
+  );
+
+  const scanKeyboard = useCallback(
+    async (lang: string) => {
+      log.info("Scanning KEYBOARD");
+      const { currentDevice } = state;
+      setLoading(true);
+      try {
+        // Acquire ChipID from device
+        let chipID = await currentDevice?.command("hardware.chip_id");
+        setScanningStep(1);
+        chipID = chipID.replace(/\s/g, "");
+        const neuronData = await AnalizeChipID(chipID);
+
+        setScanningStep(3);
+
+        const device = currentDevice?.device.info.product;
+        const wirelessChecker = currentDevice?.device.info.keyboardType === "wireless" || currentDevice?.device.wireless;
+        if (lang) {
+          const deviceLang = { ...currentDevice?.device, language: true };
+          currentDevice.commands = {};
+          currentDevice.commands.keymap = new Keymap(deviceLang);
+          setkeymapDB((currentDevice?.commands.keymap as Keymap).db);
+        }
+
+        // let defLayer = await currentDevice?.command("settings.defaultLayer");
+        // defLayer = parseInt(defLayer, 10) || 0;
+
+        setScanningStep(4);
+        const defaults = (await currentDevice?.command("keymap.default")) as string;
+        setScanningStep(5);
+        const custom = (await currentDevice?.command("keymap.custom")) as string;
+        const onlycstm = (await currentDevice?.command("keymap.onlyCustom")) as string;
+        const onlyCustom = Boolean(parseInt(onlycstm, 10));
+        const KeyMap: KeymapType = {
+          custom: undefined,
+          default: undefined,
+          onlyCustom: false,
+        };
+
+        const layerSize = currentDevice.device.keyboard.rows * currentDevice.device.keyboard.columns;
+        KeyMap.custom = parseKeymapRaw(custom, layerSize).map(l => l.map((k: number) => keymapDB.parse(k)));
+        KeyMap.default = parseKeymapRaw(defaults, layerSize).map(l => l.map((k: number) => keymapDB.parse(k)));
+        KeyMap.onlyCustom = onlyCustom;
+
+        let empty = true;
+        for (const layer of KeyMap.custom) {
+          for (const i of layer) {
+            if (i.keyCode !== 65535) {
+              empty = false;
+              break;
+            }
+          }
+        }
+
+        log.info("KEYMAP", KeyMap.custom);
+        if (empty && KeyMap.custom.length > 0) {
+          log.info("Custom keymap is empty, copying defaults");
+          for (let i = 0; i < KeyMap.default.length; i += 1) {
+            KeyMap.custom[i] = KeyMap.default[i].slice();
+          }
+          KeyMap.onlyCustom = true;
+          const args = flatten(KeyMap.custom).map(k => keymapDB.serialize(k).toString());
+          await currentDevice?.command("keymap.custom", ...args);
+        }
+
+        // Loading Colors
+        setScanningStep(6);
+        const colormap = await getColormap();
+        const plette = colormap.palette.slice();
+
+        // loading Macros
+        setScanningStep(7);
+        const rawMacros = (await currentDevice?.command("macros.map")) as string;
+        const parsedMacros = parseMacrosRaw(rawMacros, neuronData.storedMacros);
+
+        // Loading Superkeys
+        setScanningStep(8);
+        const rawSuper = (await currentDevice?.command("superkeys.map")) as string;
+        const parsedSuper = parseSuperkeysRaw(rawSuper, neuronData.storedSuper);
+
+        // Loading Combos, to badge the keys that belong to one. Firmware that
+        // predates the feature answers with nothing, and that is not an error
+        // worth failing the whole layout load over. Neither is the 4-key
+        // format of the first combos firmware: it is not badged at all rather
+        // than misread.
+        // Firmware older than the one that ships combos is not asked at all (see capabilities.combos).
+        if (!store.get("capabilities.combos")) {
+          setCombos([]);
+        } else {
+          try {
+            const rawCombos = (await currentDevice?.command("combos.map")) as string;
+            const usable = rawCombos && rawCombos.trim().length > 0 && !isLegacyCombosReply(rawCombos);
+            setCombos(usable ? parseCombosRaw(rawCombos, neuronData.storedCombos) : []);
+          } catch (error) {
+            log.info("[LayoutEditor] combos.map unavailable; no combo badges will be shown");
+            setCombos([]);
+          }
+        }
+
+        setScanningStep(9);
+        let showMM = false;
+        if (KeyMap.custom) {
+          const oldmacro = [...Array(64).keys()].map(x => x + 24576);
+          // log.info("testing", oldmacro);
+          for (let index = 0; index < KeyMap.custom.length; index += 1) {
+            // log.info(keymap.custom[index]);
+            if (KeyMap.custom[index].some((r: { keyCode: number }) => oldmacro.includes(r.keyCode))) {
+              showMM = true;
+              break;
+            }
+          }
+        }
+
+        setScanningStep(10);
+        setLedIndexStart(currentDevice?.device.info.product === "Raise" ? 80 : 80);
+        setNeuronID(chipID);
+        setKeymap(KeyMap);
+        setShowDefaults(!KeyMap.onlyCustom);
+        setPalette(plette);
+        setColorMap(colormap.colorMap);
+        setMacros(parsedMacros);
+        setSuperkeys(parsedSuper);
+        setNeuronID(chipID);
+        setDeviceName(device);
+        setIsWireless(wirelessChecker);
+        setShowMacroModal(showMM);
+        scanned.current = true;
+        setLoading(false);
+        setScanningStep(0);
+      } catch (e) {
+        log.error(e);
+        toast.error(e);
+        setLoading(false);
+        setScanningStep(0);
+        onDisconnect();
+      }
+    },
+    [state, setLoading, AnalizeChipID, restoredOk, getColormap, handleSetRestoredOk, keymapDB, onDisconnect],
+  );
+
+  const assignKey = (layer: number, keyIndex: number, keyCode: number) => {
+    try {
+      const kmap = keymap.custom.slice();
+      const l = keymap.onlyCustom ? layer : layer - keymap.default.length;
+      const parsedKey = keymapDB.parse(keyCode);
+      log.info(
+        `[KeyAssign] layer=${layer} storedLayer=${l} keyIndex=${keyIndex} keyCode=${keyCode} onlyCustom=${keymap.onlyCustom} parsed=`,
+        parsedKey,
+      );
+      if (l < 0 || !kmap[l]) {
+        log.error(
+          `[KeyAssign] target layer ${l} does not exist in the custom keymap (onlyCustom=${keymap.onlyCustom}); the key will NOT be stored`,
+        );
+      }
+      kmap[l][keyIndex] = parsedKey;
+      setModified(true);
+      setKeymap({
+        default: keymap.default,
+        onlyCustom: keymap.onlyCustom,
+        custom: kmap,
+      });
+      startContext();
+    } catch (error) {
+      log.error("Error when assigning key to keymap", error);
+    }
+  };
+
+  const onKeyChange = (keyCode: number) => {
+    // Keys can only change on the custom layers
+    const layer = currentLayer;
+    const keyIndex = currentKeyIndex;
+
+    if (keyIndex === -1) {
+      return;
+    }
+
+    const l = keymap.onlyCustom ? layer : layer - keymap.default.length;
+    const previousKeyCode = keymap.custom[l]?.[keyIndex]?.keyCode;
+
+    assignKey(layer, keyIndex, keyCode);
+
+    /* Warn when the new key stops a saved combo from firing. Only on an actual
+     * change, so re-picking the same key does not nag again. */
+    if (previousKeyCode === undefined || previousKeyCode === keyCode) return;
+    const reason = comboBreakReason(keyCode, superkeys);
+    if (!reason) return;
+    /* A key can be in several combos on this layer; every one of them breaks. */
+    const comboIndexes = combosAtPosition(combos, keyIndex, layer);
+    if (comboIndexes.length === 0) return;
+
+    setComboBreak({ reason, comboIndexes, layer, keyIndex, previousKeyCode });
+  };
+
+  const undoComboBreak = () => {
+    if (comboBreak) assignKey(comboBreak.layer, comboBreak.keyIndex, comboBreak.previousKeyCode);
+    setComboBreak(null);
+  };
+
+  /**
+   * Verify that colors in keyboard button and in color palette is equal
+   * @param {number} colorIdx Number of palette index
+   * @param {number} cLayer Number of current layer
+   * @param {number} cLedIndex Number of current selected keyboard button
+   * @return {boolean}
+   */
+
+  const onVerificationColor = (colorIdx: number, cLayer: number, cLedIndex: number): boolean => {
+    const currentIndexKeyButton = colorMap[cLayer][cLedIndex];
+    return currentIndexKeyButton === colorIdx;
+  };
+
+  /**
+   * Change state if click control or shift button
+   * @param {number} layer Number of current layer
+   * @param {number} ledIndex Number of current selected keyboard button
+   */
+  const onCtrlShiftPress = (layer: number, ledIndex: number) => {
+    setSelectedPaletteColor(colorMap[layer][ledIndex]);
+    setIsMultiSelected(true);
+    setIsColorButtonSelected(true);
+  };
+
+  /**
+   * Change state if color buton selected
+   * @param {number} layer Number of layer in attribute of keyboard button
+   * @param {number} cLayer Number of current layer from state
+   * @param {number} ledIndex Number of current selected keyboard button
+   */
+  const onButtonKeyboardColorChange = (cLayer: number, layer: number, ledIndex: number) => {
+    const isEqualColor = onVerificationColor(selectedPaletteColor, cLayer, ledIndex);
+    if (!(!modified && isEqualColor)) {
+      const colormap = colorMap.slice();
+      colormap[cLayer][ledIndex] = selectedPaletteColor;
+      setSelectedPaletteColor(colorMap[layer][ledIndex]);
+      setColorMap(colormap);
+      setModified(true);
+    }
+    startContext();
+  };
+
+  const onKeySelect = (event: MouseEvent) => {
+    const { currentTarget }: { currentTarget: Element } = event;
+    const layer = parseInt(currentTarget.getAttribute("data-layer"), 10);
+    const keyIndex = parseInt(currentTarget.getAttribute("data-key-index"), 10);
+    const ledIndex = parseInt(currentTarget.getAttribute("data-led-index"), 10);
+
+    if (keyIndex === currentKeyIndex) {
+      setCurrentKeyIndex(-1);
+      return;
+    }
+
+    setCurrentLayer(layer);
+    if (colorMap.length > 0 && layer >= 0 && layer < colorMap.length) {
+      setCurrentKeyIndex(keyIndex);
+      setCurrentLedIndex(ledIndex);
+      setModeselect(ledIndex >= ledIndexStart ? "color" : modeselect);
+    }
+    setCurrentKeyIndex(keyIndex);
+    if (event.ctrlKey || event.shiftKey) {
+      onCtrlShiftPress(layer, ledIndex);
+    } else {
+      if (selectedPaletteColor !== null && isMultiSelected && isColorButtonSelected) {
+        onButtonKeyboardColorChange(currentLayer, layer, ledIndex);
+      }
+      if (isColorButtonSelected && !isMultiSelected) {
+        setIsMultiSelected(true);
+        onButtonKeyboardColorChange(currentLayer, layer, ledIndex);
+      }
+    }
+  };
+
+  const selectLayer = (id: number) => {
+    if (id === undefined) return;
+    setPreviousLayer(currentLayer);
+    setCurrentLayer(id);
+  };
+
+  const onApply = async () => {
+    const { currentDevice } = state;
+    try {
+      setLoading(true);
+      setIsSaving(true);
+      const serializedKeymap = serializeKeymap(keymap.custom);
+      log.info(`[KeyAssign] sending keymap.custom (${serializedKeymap.split(" ").length} codes)`);
+      await currentDevice?.command("keymap.custom", serializedKeymap);
+      await currentDevice?.command("keymap.onlyCustom", keymap.onlyCustom ? "1" : "0");
+      await updateColormap(currentDevice, colorMap);
+      await updatePalette(currentDevice, palette);
+      setCurrentLayer(currentLayer);
+      setCurrentKeyIndex(currentKeyIndex);
+      setCurrentLedIndex(currentLedIndex);
+      setModified(false);
+      setLeftSideModified(false);
+      setIsMultiSelected(false);
+      setSelectedPaletteColor(null);
+      setIsColorButtonSelected(false);
+      cancelContext();
+      toast.success(
+        <ToastMessage
+          title={i18n.success.changesSaved}
+          content={i18n.success.changesSavedContent}
+          icon={<IconArrowDownWithLine />}
+        />,
+        {
+          autoClose: 2000,
+          icon: "",
+        },
+      );
+      setLoading(false);
+      setIsSaving(false);
+      log.info("Changes saved.");
+    } catch (error) {
+      toast.error(<ToastMessage title="Error when saving" content={error} icon={<IconArrowDownWithLine />} />, {
+        autoClose: 2000,
+        icon: "",
+      });
+      setLoading(false);
+      setIsSaving(false);
+    }
+  };
+
+  const copyFromDialog = () => {
+    setCopyFromOpen(true);
+  };
+
+  const cancelCopyFrom = () => {
+    setCopyFromOpen(false);
+  };
+
+  const copyFromLayer = (layer: number) => {
+    let newKeymap: KeyType[][];
+
+    if (keymap.onlyCustom) {
+      newKeymap = layer < 0 ? keymap.default.slice() : keymap.custom.slice();
+      newKeymap[currentLayer] = layer < 0 ? keymap.default[layer + keymap.default.length].slice() : keymap.custom[layer].slice();
+    } else {
+      newKeymap = layer < keymap.default.length ? keymap.default.slice() : keymap.custom.slice();
+      newKeymap[currentLayer] =
+        layer < keymap.default.length ? keymap.default[layer].slice() : keymap.custom[layer - keymap.default.length].slice();
+    }
+    const newColormap = colorMap.slice();
+    if (newColormap.length > 0) newColormap[currentLayer] = colorMap[layer >= 0 ? layer : currentLayer].slice();
+
+    setColorMap(newColormap);
+    setCopyFromOpen(false);
+    setModified(true);
+    startContext();
+    setKeymap({
+      default: keymap.default,
+      onlyCustom: keymap.onlyCustom,
+      custom: newKeymap,
+    });
+  };
+
+  const applyColorMapChangeBL = (side: string, colorIndex: number) => {
+    const { currentDevice } = state;
+    const idx = keymap.onlyCustom ? currentLayer : currentLayer - keymap.default.length;
+    const layerMap = { keys: currentDevice.device.keyboard, underglow: currentDevice.device.keyboardUnderglow };
+    const newColormap = colorMap.slice();
+
+    log.info(newColormap[idx]);
+    if (newColormap.length > 0) {
+      if (side === "LEFT") {
+        newColormap[idx].fill(
+          colorIndex,
+          layerMap.keys.ledsLeft[0],
+          layerMap.keys.ledsLeft[layerMap.keys.ledsLeft.length - 1] + 1,
+        );
+      }
+
+      if (side === "RIGHT") {
+        newColormap[idx].fill(
+          colorIndex,
+          layerMap.keys.ledsRight[0],
+          layerMap.keys.ledsRight[layerMap.keys.ledsRight.length - 1] + 1,
+        );
+      }
+
+      if (side === "BOTH") {
+        newColormap[idx].fill(
+          colorIndex,
+          layerMap.keys.ledsLeft[0],
+          layerMap.keys.ledsLeft[layerMap.keys.ledsLeft.length - 1] + 1,
+        );
+        newColormap[idx].fill(
+          colorIndex,
+          layerMap.keys.ledsRight[0],
+          layerMap.keys.ledsRight[layerMap.keys.ledsRight.length - 1] + 1,
+        );
+      }
+      log.info(newColormap[idx]);
+    }
+    setColorMap(newColormap);
+    setModified(true);
+    startContext();
+  };
+
+  const applyColorMapChangeUG = (side: string, colorIndex: number) => {
+    const { currentDevice } = state;
+    const idx = keymap.onlyCustom ? currentLayer : currentLayer - keymap.default.length;
+    const layerMap = { keys: currentDevice.device.keyboard, underglow: currentDevice.device.keyboardUnderglow };
+    const newColormap = colorMap.slice();
+
+    log.info(newColormap[idx]);
+    if (newColormap.length > 0) {
+      if (side === "LEFT") {
+        newColormap[idx].fill(
+          colorIndex,
+          layerMap.underglow.ledsLeft[0],
+          layerMap.underglow.ledsLeft[layerMap.underglow.ledsLeft.length - 1] + 1,
+        );
+      }
+
+      if (side === "RIGHT") {
+        newColormap[idx].fill(
+          colorIndex,
+          layerMap.underglow.ledsRight[0],
+          layerMap.underglow.ledsRight[layerMap.underglow.ledsRight.length - 1] + 1,
+        );
+      }
+
+      if (side === "BOTH") {
+        newColormap[idx].fill(
+          colorIndex,
+          layerMap.underglow.ledsLeft[0],
+          layerMap.underglow.ledsLeft[layerMap.underglow.ledsLeft.length - 1] + 1,
+        );
+        newColormap[idx].fill(
+          colorIndex,
+          layerMap.underglow.ledsRight[0],
+          layerMap.underglow.ledsRight[layerMap.underglow.ledsRight.length - 1] + 1,
+        );
+      }
+      log.info(newColormap[idx]);
+    }
+    setColorMap(newColormap);
+    setModified(true);
+    startContext();
+  };
+
+  const clearLayer = (fillKeyCode = BlankTable.keys[1].code, colorIndex = 15, chooseYourKeyboardSide = "BOTH") => {
+    const { currentDevice } = state;
+    const layerMap = { keys: currentDevice.device.keyboard, underglow: currentDevice.device.keyboardUnderglow };
+    const newKeymap = keymap.custom.slice();
+    const idx = keymap.onlyCustom ? currentLayer : currentLayer - keymap.default.length;
+    const keyCodeFiller = keymapDB.parse(fillKeyCode);
+    const cloneLayer = [...newKeymap[idx]];
+
+    log.info(cloneLayer);
+    if (chooseYourKeyboardSide === "LEFT") {
+      layerMap.keys.left.forEach(value => {
+        console.log("erasing values: ", value, value[0], value[value.length - 1] + 1);
+        cloneLayer.fill(keyCodeFiller, value[0], value[value.length - 1] + 1);
+      });
+    }
+
+    if (chooseYourKeyboardSide === "RIGHT") {
+      layerMap.keys.right.forEach(value => {
+        cloneLayer.fill(keyCodeFiller, value[0], value[value.length - 1] + 1);
+      });
+    }
+
+    if (chooseYourKeyboardSide === "BOTH") {
+      cloneLayer.fill(keyCodeFiller);
+    }
+    log.info("new clone layer", cloneLayer);
+    newKeymap[idx] = cloneLayer;
+
+    startContext();
+    if (colorIndex >= 0) {
+      applyColorMapChangeBL(chooseYourKeyboardSide, colorIndex);
+      applyColorMapChangeUG(chooseYourKeyboardSide, colorIndex);
+    }
+    setClearConfirmationOpen(false);
+    setModified(true);
+    startContext();
+    setKeymap({
+      default: keymap.default,
+      onlyCustom: keymap.onlyCustom,
+      custom: newKeymap,
+    });
+  };
+
+  const confirmClear = () => {
+    setClearConfirmationOpen(true);
+  };
+
+  const cancelClear = () => {
+    setClearConfirmationOpen(false);
+  };
+
+  const onColorButtonSelect = (action: string, colorIndex: number) => {
+    if (action === "one_button_click") {
+      setIsMultiSelected(false);
+      setIsColorButtonSelected(!isColorButtonSelected);
+      return;
+    }
+    if (action === "another_button_click") {
+      setSelectedPaletteColor(colorIndex);
+      setIsColorButtonSelected(true);
+    }
+  };
+
+  const onColorSelect = (colorIndex: number) => {
+    const { currentDevice } = state;
+    const isEqualColor = onVerificationColor(colorIndex, currentLayer, currentLedIndex);
+    // log.info(
+    //   "data from onColorSelect",
+    //   isEqualColor,
+    //   currentLayer,
+    //   colorMap.length,
+    //   currentLedIndex,
+    //   colorIndex,
+    //   selectedPaletteColor,
+    //   currentKeyIndex,
+    // );
+
+    if (currentLayer < 0 || currentLayer >= colorMap.length) return;
+
+    if (!isEqualColor && currentKeyIndex >= 0) {
+      const colormap = colorMap.slice();
+      colormap[currentLayer][currentLedIndex] = colorIndex;
+      if (currentDevice.device.keyboard.ledsLeft.includes(currentLedIndex)) setLeftSideModified(true);
+      setIsMultiSelected(true);
+      setColorMap(colorMap);
+      setSelectedPaletteColor(colorIndex);
+      setModified(true);
+      startContext();
+    }
+    if (colorIndex !== selectedPaletteColor) {
+      setSelectedPaletteColor(colorIndex);
+    } else {
+      setSelectedPaletteColor(-1);
+    }
+  };
+
+  const onColorPick = (colorIndex: number, r: number, g: number, b: number) => {
+    const newPalette = palette.slice();
+    const setColors = (red: number, green: number, blue: number) => ({
+      r: red,
+      g: green,
+      b: blue,
+      rgb: `rgb(${red}, ${green}, ${blue})`,
+    });
+    newPalette[colorIndex] = setColors(r, g, b);
+    setPalette(newPalette);
+    setModified(true);
+    startContext();
+  };
+
+  const importLayer = (data: {
+    device?: DygmaDeviceInfoType;
+    language?: string;
+    layerNames: LayerType[];
+    layerName?: string;
+    keymap: KeyType[];
+    colormap: number[];
+    palette: PaletteType[];
+  }) => {
+    const { currentDevice } = state;
+    log.info("not loading the palette: ", palette);
+    // if (data.palette.length > 0) state.palette = data.palette;
+    const lNames = layerNames.slice();
+    if (data.layerNames !== null) {
+      if (data.layerName && currentLayer) {
+        lNames[currentLayer] = { name: data.layerName, id: currentLayer };
+      }
+      setLayerNames(lNames);
+    }
+    let cleanKeymap: KeyType[];
+    let cleanColormap: number[];
+    if (currentDevice?.device.info.product === "Raise2" && (data.device?.product === "Raise" || data.colormap.length === 132)) {
+      cleanKeymap = convertKeymapRtoR2(
+        data.keymap.map(k => k.keyCode),
+        currentDevice?.device.info.keyboardType,
+      ).map(k => keymapDB.parse(k));
+      cleanColormap = convertColormapRtoR2(data.colormap, currentDevice?.device.info.keyboardType, "Raise");
+    } else {
+      cleanKeymap = data.keymap.map(key => {
+        let localKey = key;
+        if (typeof localKey.extraLabel === "object" || typeof localKey.label === "object")
+          localKey = keymapDB.parse(localKey.keyCode);
+        return localKey;
+      });
+      cleanColormap = data.colormap;
+    }
+    if (data.keymap.length > 0 && data.colormap.length > 0) {
+      if (keymap.onlyCustom) {
+        if (currentLayer >= 0) {
+          const newKeymap = keymap.custom.slice();
+          newKeymap[currentLayer] = cleanKeymap;
+          const newColormap = colorMap.slice();
+          newColormap[currentLayer] = cleanColormap;
+          setKeymap({
+            default: keymap.default,
+            custom: newKeymap,
+            onlyCustom: keymap.onlyCustom,
+          });
+          setColorMap(newColormap);
+        }
+      } else if (currentLayer >= keymap.default.length) {
+        const defLength = keymap.default.length;
+        const newKeymap = keymap.custom.slice();
+        newKeymap[currentLayer - defLength] = cleanKeymap;
+        const newColormap = colorMap.slice();
+        newColormap[currentLayer - defLength] = cleanColormap;
+
+        setKeymap({
+          default: keymap.default,
+          custom: newKeymap,
+          onlyCustom: keymap.onlyCustom,
+        });
+        setColorMap(newColormap);
+      }
+    }
+    setModified(true);
+    startContext();
+  };
+
+  const toChangeAllKeysColor = (colorIndex: number, start: number, end: number) => {
+    const colormap = colorMap.slice();
+    colormap[currentLayer] = colormap[currentLayer].fill(colorIndex, start, end);
+    setLeftSideModified(true);
+    setColorMap(colormap);
+    setModified(true);
+    startContext();
+  };
+
+  const getLayout = () => {
+    const { currentDevice } = state;
+    let Layer = null;
+    let kbtype = "iso";
+    if (currentDevice?.device === null) return { Layer: undefined, kbtype: undefined };
+    try {
+      Layer = currentDevice?.device.components.keymap as React.FC<any>;
+      kbtype = currentDevice?.device && currentDevice?.device.info.keyboardType === "ISO" ? "iso" : "ansi";
+      // log.info("Got Layer: ", Layer, kbtype);
+    } catch (error) {
+      log.error("Focus lost connection to Raise: ", error);
+      return { Layer: undefined, kbtype: undefined };
+    }
+
+    return { Layer, kbtype };
+  };
+
+  const toImport = async () => {
+    const options = {
+      title: "Load Layer/s file",
+      buttonLabel: "Load Layer/s",
+      filters: [
+        { name: "Json", extensions: ["json"] },
+        { name: "All Files", extensions: ["*"] },
+      ],
+    };
+
+    const resp = await ipcRenderer.invoke("open-dialog", options);
+    if (!resp.canceled) {
+      // log.info(resp.filePaths);
+      let layers;
+      try {
+        layers = JSON.parse(fs.readFileSync(resp.filePaths[0], "utf-8"));
+        // log.info(layers, Array.isArray(layers.keymap));
+        if (Array.isArray(layers.keymap)) {
+          // log.info(layers.keymap[0]);
+          importLayer(layers);
+          toast.success(
+            <ToastMessage
+              title={i18n.editor.importSuccessCurrentLayerTitle}
+              content={i18n.editor.importSuccessCurrentLayer}
+              icon={<IconArrowDownWithLine />}
+            />,
+            {
+              autoClose: 2000,
+              icon: "",
+            },
+          );
+        } else {
+          // log.info(layers.keymap.custom[0]);
+          setLayerNames(layers.layerNames);
+          setKeymap(layers.keymap);
+          setColorMap(layers.colormap);
+          setPalette(layers.palette);
+          setSuperkeys(layers.superkeys ? layers.superkeys : []);
+          setModified(true);
+          startContext();
+          toast.success(i18n.editor.importSuccessAllLayers, {
+            autoClose: 2000,
+          });
+        }
+      } catch (e) {
+        log.error(e);
+        toast.error(
+          <ToastMessage
+            title={i18n.errors.preferenceFailOnSave}
+            content={i18n.errors.invalidLayerFile}
+            icon={<IconArrowDownWithLine />}
+          />,
+          {
+            autoClose: 2000,
+            icon: "",
+          },
+        );
+      }
+    } else {
+      log.info("user closed SaveDialog");
+    }
+  };
+
+  const toExport = async () => {
+    let localLayerData;
+    let localIsReadOnly;
+    if (keymap.onlyCustom) {
+      localIsReadOnly = currentLayer < 0;
+      localLayerData = localIsReadOnly ? keymap.default[currentLayer + keymap.default.length] : keymap.custom[currentLayer];
+    } else {
+      localIsReadOnly = currentLayer < keymap.default.length;
+      localLayerData = localIsReadOnly ? keymap.default[currentLayer] : keymap.custom[currentLayer - keymap.default.length];
+    }
+    const { currentDevice } = state;
+    const info = currentDevice?.device.info;
+    const data = JSON.stringify(
+      {
+        device: info,
+        language: currentLanguageLayout,
+        layerNames,
+        keymap: localLayerData,
+        colormap: colorMap[currentLayer],
+        palette,
+      },
+      null,
+      2,
+    );
+    const options = {
+      title: "Save Layer file",
+      defaultPath: `${layerNames[currentLayer].name}.json`,
+      buttonLabel: "Save Layer",
+      filters: [
+        { name: "Json", extensions: ["json"] },
+        { name: "All Files", extensions: ["*"] },
+      ],
+    };
+
+    try {
+      const path = await ipcRenderer.invoke("save-dialog", options);
+      if (typeof path !== "undefined") {
+        log.info("path & data to export to: ", path, data);
+        fs.writeFileSync(path, data);
+        toast.success(
+          <ToastMessage
+            title={i18n.editor.exportSuccessCurrentLayer}
+            content={i18n.editor.exportSuccessCurrentLayerContent}
+            icon={<IconArrowUpWithLine />}
+          />,
+          {
+            autoClose: 2000,
+            icon: "",
+          },
+        );
+      } else {
+        log.info("user closed SaveDialog");
+      }
+    } catch (error) {
+      log.error(error);
+      toast.error(
+        <ToastMessage
+          title={i18n.errors.exportFailed}
+          content={i18n.errors.exportError + error}
+          icon={<IconArrowUpWithLine />}
+        />,
+        {
+          autoClose: 2000,
+          icon: "",
+        },
+      );
+    }
+  };
+
+  const toggleMacroModal = () => {
+    setShowMacroModal(!showMacroModal);
+  };
+
+  const updateOldMacros = () => {
+    const localKeymap = { ...keymap };
+    const layers = [];
+    const oldmacro = [...Array(64).keys()].map(x => x + 24576);
+    for (let index = 0; index < localKeymap.custom.length; index += 1) {
+      if (localKeymap.custom[index].some((r: { keyCode: number }) => oldmacro.includes(r.keyCode))) {
+        layers.push(index);
+      }
+    }
+    for (let index = 0; index < layers.length; index += 1) {
+      for (let idx = 0; idx < localKeymap.custom[layers[index]].length; idx += 1) {
+        if (oldmacro.includes(localKeymap.custom[layers[index]][idx].keyCode)) {
+          localKeymap.custom[layers[index]][idx] = keymapDB.parse(localKeymap.custom[layers[index]][idx].keyCode + 29276);
+        }
+      }
+    }
+    setShowMacroModal(false);
+    setModified(true);
+    setKeymap(localKeymap);
+    startContext();
+    onApply();
+  };
+
+  const layerName = (index: number): string =>
+    layerNames !== undefined && layerNames.length > index ? layerNames[index]?.name : defaultLayerNames[index]?.name;
+
+  const modeSelectToggle = (data: ModeType) => {
+    setSelectedPaletteColor(null);
+    setIsColorButtonSelected(false);
+    setCurrentLedIndex(-1);
+    setCurrentKeyIndex(-1);
+    setModeselect(data);
+  };
+
+  const exportToPdf = () => {
+    toast.info(
+      <ToastMessage
+        title="Feature not yet ready!"
+        content="The feature is not yet ready. its being worked on!"
+        icon={<IconArrowUpWithLine />}
+      />,
+      {
+        autoClose: 2000,
+        icon: "",
+      },
+    );
+  };
+
+  const resetScroll = () => {
+    setMouseWheel(0);
+  };
+
+  const updateScroll = useCallback((e: WheelEvent) => {
+    // log.info("Scroll WHEEL event!", e);
+    const direction = e.deltaY > 0 ? 1 : -1;
+    if (!(e.target as HTMLElement).outerHTML.includes('<div role="option"')) setMouseWheel(direction);
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener("mousewheel", updateScroll);
+
+    // log.info("going to RUN INITIAL USE EFFECT just ONCE");
+    const scanner = async () => {
+      await scanKeyboard(currentLanguageLayout);
+      const newLanguage = getLanguage(store.get("settings.language") as string);
+      log.info("Language automatically set to: ", newLanguage);
+      setCurrentLanguageLayout(newLanguage || "english");
+      setLoading(false);
+      setCurrentLayer(0);
+      scanned.current = true;
+    };
+
+    if (!scanned.current) {
+      scanner();
+    }
+
+    return () => {
+      window.removeEventListener("mousewheel", updateScroll);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    // log.info("Running Scanner on changes useEffect: ", inContext, modified, !scanned, !inContext && modified && !scanned);
+    if (!inContext && modified && !scanned.current) {
+      const scanner = async () => {
+        log.info("Resseting KB Data!!!");
+        setModified(false);
+        setLeftSideModified(false);
+        setLoading(true);
+        setCurrentLayer(previousLayer !== 0 ? previousLayer : 0);
+        setPreviousLayer(0);
+        setCurrentKeyIndex(-1);
+        setCurrentLedIndex(-1);
+        setKeymap({
+          custom: [],
+          default: [],
+          onlyCustom: false,
+        });
+        setPalette([]);
+        scanned.current = true;
+        await scanKeyboard(currentLanguageLayout);
+        setLoading(false);
+      };
+      scanner();
+    }
+  }, [currentLanguageLayout, inContext, keymap.custom, modified, previousLayer, scanKeyboard, scanned, setLoading]);
+
+  useEffect(() => {
+    // log.info("Running LayerData useEffect");
+    const localShowDefaults = store.get("settings.showDefaults") as boolean;
+    let cLayer = currentLayer;
+
+    if (!localShowDefaults) {
+      if (currentLayer < keymap.default.length && !keymap.onlyCustom) {
+        cLayer = 0;
+      }
+    }
+
+    let localLayerData: KeyType[];
+    let localIsReadOnly;
+    if (keymap.onlyCustom) {
+      localIsReadOnly = cLayer < 0;
+      localLayerData = localIsReadOnly ? keymap.default[cLayer + keymap.default.length] : keymap.custom[cLayer];
+    } else {
+      localIsReadOnly = cLayer < keymap.default.length;
+      localLayerData = localIsReadOnly ? keymap.default[cLayer] : keymap.custom[cLayer - keymap.default.length];
+    }
+
+    if (localLayerData !== undefined) {
+      localLayerData = localLayerData.map(key => {
+        const newMKey = key;
+        if (key.extraLabel === "MACRO") {
+          const MNumber = key.keyCode - 53852;
+          if (
+            macros[MNumber] !== undefined &&
+            macros[MNumber].name !== undefined &&
+            macros[MNumber].name.substring(0, 5) !== "" &&
+            typeof key.label === "string" &&
+            !/\p{L}/u.test(key.label)
+          ) {
+            log.info("macros:", macros);
+            newMKey.label = macros[MNumber].name.substring(0, 5);
+          }
+        }
+        return newMKey;
+      });
+    }
+
+    if (localLayerData !== undefined && superkeys.length > 0) {
+      localLayerData = localLayerData.map(key => {
+        const newSKey = key;
+        if (key.extraLabel === "SUPER") {
+          const SKNumber = key.keyCode - 53980;
+          if (
+            superkeys.length > SKNumber &&
+            superkeys[SKNumber] !== undefined &&
+            superkeys[SKNumber].name !== undefined &&
+            superkeys[SKNumber].name !== "" &&
+            typeof key.label === "string" &&
+            !/\p{L}/u.test(key.label)
+          ) {
+            newSKey.label = superkeys[SKNumber].name.substring(0, 5);
+          }
+        }
+        return newSKey;
+      });
+    }
+    // log.info("SAVING USEFFECT!!:", localLayerData, localIsReadOnly, localShowDefaults, cLayer);
+    setLayerData(localLayerData?.map(boardKeyLabel));
+    setIsReadOnly(localIsReadOnly);
+    setShowDefaults(localShowDefaults);
+    setCurrentLayer(cLayer);
+  }, [keymap, currentLayer, macros, superkeys]);
+
+  const { Layer } = getLayout();
+  if (!Layer) {
+    return <div />;
+  }
+
+  const copyCustomItems = keymap
+    ? keymap.custom.map((_: unknown, id: number) => {
+        const idx = id + (keymap.onlyCustom ? 0 : keymap.default.length);
+        const label = `${(idx + 1).toString()}: ${layerName(idx)}`;
+        return {
+          id: idx,
+          name: label,
+        };
+      })
+    : [];
+
+  const copyDefaultItems =
+    showDefaults && keymap
+      ? keymap.default.map((_, index) => {
+          const idx = index - (keymap.onlyCustom ? keymap.default.length : 0);
+          const label = idx.toString();
+          return {
+            id: idx,
+            name: label,
+          };
+        })
+      : [];
+  const copyFromLayerOptions = (copyDefaultItems || []).concat(copyCustomItems);
+
+  const layerMenu =
+    keymap && keymap.custom.length > 0
+      ? keymap.custom.map((_, index) => {
+          const idx = index + (keymap.onlyCustom ? 0 : keymap.default.length);
+          return {
+            name: layerName(idx),
+            id: idx,
+          };
+        })
+      : [];
+
+  let code: SegmentedKeyType = {
+    base: 0,
+    modified: 0,
+  };
+  if (currentKeyIndex !== -1 && currentKeyIndex < ledIndexStart) {
+    const tempkey = keymapDB.parse(layerData[currentKeyIndex].keyCode);
+    // log.info("Key to be used in render", tempkey);
+    code = keymapDB.keySegmentor(tempkey.keyCode);
+  }
+
+  // log.info("execution that may not render");
+  if (layerData === undefined || layerData.length < 1) return <LoaderLayout steps={scanningStep} />;
+  // log.info("GOING TO RENDER!!!");
+
+  const layer = (
+    // TODO: restore fade effect <fade in appear key={currentLayer}>
+    <div className="LayerHolder">
+      <Layer
+        readOnly={isReadOnly}
+        index={currentLayer}
+        keymap={layerData}
+        onKeySelect={onKeySelect}
+        selectedKey={currentKeyIndex}
+        selectedLED={currentLedIndex}
+        palette={palette}
+        colormap={colorMap[currentLayer]}
+        darkMode={darkMode}
+        style={{ width: "65vw" }}
+        showUnderglow={modeselect !== "keyboard"}
+        className={`svg-${deviceName.toLowerCase()} raiseKeyboard layer h-auto`}
+        isStandardView={false}
+      />
+    </div>
+    // </fade>
+  );
+
+  return (
+    <Styles className="layoutEditor h-full">
+      {/* One rule per key that belongs to a combo on the layer shown; see
+       * comboBadges.ts for why this is a stylesheet rather than a prop on the
+       * key component. */}
+      <style>{comboBadgeStyles(combos, currentLayer)}</style>
+      <motion.div
+        className={`keyboard-editor h-[inherit] px-3 ${modeselect} ${modeselect === "color" ? "[&_.raiseKeyboard]:h-auto" : ""} singleViewMode ${
+          typeof selectedPaletteColor === "number" ? "colorSelected" : ""
+        }`}
+        ref={layoutEditorContainerRef}
+      >
+        <PageHeader
+          text="Layout Editor"
+          showSaving
+          isSaving={isSaving}
+          contentSelector={
+            <LayerSelector
+              onSelect={selectLayer}
+              itemList={layerMenu}
+              selectedItem={currentLayer}
+              subtitle={i18n.editor.layers.title}
+              updateItem={onLayerNameChange}
+              exportFunc={toExport}
+              importFunc={toImport}
+              clearFunc={confirmClear}
+              copyFunc={copyFromDialog}
+              editModeActual={modeselect}
+              editModeFunc={modeSelectToggle}
+              exportToPdf={exportToPdf}
+            />
+          }
+          colorEditor={
+            <ColorEditor
+              colors={palette}
+              disabled={isReadOnly || currentLayer > colorMap.length}
+              onColorSelect={onColorSelect}
+              colorButtonIsSelected={isColorButtonSelected}
+              onColorPick={onColorPick}
+              selected={selectedPaletteColor}
+              isColorButtonSelected={isColorButtonSelected}
+              onColorButtonSelect={onColorButtonSelect}
+              toChangeAllKeysColor={toChangeAllKeysColor}
+              applyColorMapChangeBL={applyColorMapChangeBL}
+              applyColorMapChangeUG={applyColorMapChangeUG}
+              deviceName={deviceName}
+              deviceSides={state.currentDevice?.device?.sides || 2}
+              hasUnderglow={
+                (state.currentDevice?.device?.keyboardUnderglow?.ledsLeft?.length || 0) > 0 ||
+                (state.currentDevice?.device?.keyboardUnderglow?.ledsRight?.length || 0) > 0
+              }
+            />
+          }
+          isColorActive={modeselect !== "keyboard"}
+          saveContext={onApply}
+          destroyContext={() => {
+            log.info("cancelling context: ", props);
+            scanned.current = false;
+            cancelContext();
+          }}
+          inContext={modified}
+          saveButtonRef={saveButtonRef}
+          discardChangesButtonRef={discardChangesButtonRef}
+        />
+        <div className="w-full h-[inherit] keyboardsWrapper">
+          {/* <div className="raise-editor layer-col h-full"> // Set keyboard on bottom */}
+          <div className="raise-editor layer-col h-[inherit]">
+            <div className="dygma-keyboard-editor editor">{layer}</div>
+            {modeselect === "keyboard" ? (
+              <div className="ordinary-keyboard-editor m-0 pb-4">
+                <KeyPickerKeyboard
+                  mouseWheel={mouseWheel}
+                  resetScroll={resetScroll}
+                  onKeySelect={onKeyChange}
+                  code={code}
+                  macros={macros}
+                  superkeys={superkeys}
+                  keyIndex={currentKeyIndex}
+                  actTab="editor"
+                  selectedlanguage={currentLanguageLayout}
+                  isWireless={isWireless}
+                />
+              </div>
+            ) : (
+              ""
+            )}
+          </div>
+        </div>
+
+        <ClearLayerDialog
+          open={clearConfirmationOpen}
+          onCancel={cancelClear}
+          onConfirm={k => clearLayer(k.keyCode, k.colorIndex, k.chooseYourKeyboardSide)}
+          colors={palette}
+          selectedColorIndex={palette.length - 1}
+          keyboardSide="BOTH"
+          fillWithNoKey={false}
+          deviceSides={state.currentDevice.device?.sides || 2}
+        />
+
+        <ComboBreakDialog
+          open={comboBreak !== null}
+          reason={comboBreak?.reason ?? null}
+          comboIndexes={comboBreak?.comboIndexes ?? []}
+          combos={combos}
+          onUndo={undoComboBreak}
+          onKeep={() => setComboBreak(null)}
+        />
+
+        <CopyFromDialog
+          open={copyFromOpen}
+          onCopy={copyFromLayer}
+          onCancel={cancelCopyFrom}
+          layers={copyFromLayerOptions}
+          currentLayer={currentLayer}
+        />
+      </motion.div>
+
+      <Dialog open={showMacroModal} onOpenChange={toggleMacroModal}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{i18n.editor.oldMacroModal.title}</DialogTitle>
+          </DialogHeader>
+          <div className="px-6 pb-2 mt-2">
+            <p>{i18n.editor.oldMacroModal.body}</p>
+            <p className="italic">{i18n.editor.oldMacroModal.body2}</p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={toggleMacroModal}>
+              {i18n.editor.oldMacroModal.cancelButton}
+            </Button>
+            <Button variant="secondary" size="sm" onClick={updateOldMacros}>
+              {i18n.editor.oldMacroModal.cancelButton}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Styles>
+  );
+};
+
+export default LayoutEditor;
