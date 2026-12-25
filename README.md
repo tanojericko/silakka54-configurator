@@ -24,27 +24,6 @@ The half with the USB cable holds the keymap of both halves. Plug in the same ha
 
 Vial macros, tap dance and combos show on the keys that use them, but are edited in [Vial](https://get.vial.today/) for now.
 
-## Run it locally
-
-Needs Node 22 and yarn 1.
-
-```sh
-yarn install
-yarn start        # http://localhost:3000
-```
-
-`yarn build` writes a static site to `dist-web/`, ready for any static host (GitHub Pages, Netlify ...). Browsers only allow WebHID on `https://` pages and on `localhost`.
-
-Checks: `yarn typeCheck`, `yarn lint`, `yarn test`.
-
-## Deploy to GitHub Pages
-
-`.github/workflows/deploy.yml` tests, builds and publishes the site on every push to `main`.
-
-1. Create an empty repository on GitHub and push this folder to it.
-2. In the repository, go to **Settings > Pages** and set **Source** to **GitHub Actions**.
-3. Push to `main` (or run the workflow from the **Actions** tab). The site appears at `https://<user>.github.io/<repository>/`.
-
 ## How it works
 
 Bazecor's editors speak Kaleidoscope's Focus protocol (`keymap.custom ...`). `src/api/via/ViaKeyboard.ts` answers those commands over VIA's raw HID protocol, and `src/api/via/keycodes.ts` translates keycodes between QMK and Kaleidoscope. QMK keys with no Bazecor equivalent keep their value, so a key you don't touch is never rewritten. Saving only writes the keys that changed.
