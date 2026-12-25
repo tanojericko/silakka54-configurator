@@ -20,6 +20,19 @@ const contrastText = color => {
   return c[0] < 131 && c[1] < 131 ? "#FFF" : "#000";
 };
 
+/* Key labels wrap at spaces ("LEFT CTRL" takes two lines), but one long word
+ * ("BACKSPACE") runs off the key. Split known compounds where a person would,
+ * and shrink any other long single word so it fits. */
+const COMPOUND = /^(BACK|CAPS|PAGE|PRINT|SCROLL|NUM|LAYER|SPACE|CALC|REPEAT)(.{3,})$/;
+const LONG_WORD = 6;
+
+export const fitLabel = label => {
+  if (typeof label !== "string" || label.includes(" ") || label.length <= LONG_WORD) return label;
+  const parts = label.match(COMPOUND);
+  if (parts) return `${parts[1]} ${parts[2]}`;
+  return <span className="text-[0.72em] leading-tight break-all">{label}</span>;
+};
+
 function KeymapSilakka54(props) {
   const { keymap, colormap, palette, selectedKey, darkMode, index: layer, onKeySelect, className } = props;
   const keys = keymap || [];
@@ -69,7 +82,7 @@ function KeymapSilakka54(props) {
               dataKeyIndex={k.index}
               dataLayer={layer}
               contrastText={contrastText(fill)}
-              centerPrimary={l.label}
+              centerPrimary={fitLabel(l.label)}
               centerExtra={extraOf(l)}
               keyCode={l.keyCode}
               selectedKey={l}
