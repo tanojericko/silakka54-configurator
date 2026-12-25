@@ -101,3 +101,7 @@ export const KEYS: SilakkaKey[] = (() => {
 
 export const LEFT_LEDS = KEYS.filter(k => k.left).map(k => k.led);
 export const RIGHT_LEDS = KEYS.filter(k => !k.left).map(k => k.led);
+
+/* QMK matrix position -> grid index, or -1 if no key sits there. */
+export const gridOfMatrix = (row: number, col: number): number =>
+  GRID_TO_MATRIX.findIndex(pos => pos !== null && pos[0] === row && pos[1] === col);

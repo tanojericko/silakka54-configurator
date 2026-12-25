@@ -20,13 +20,38 @@ const TIMEOUT_MS = 1500;
 /* VIA command ids (quantum/via.h) */
 const CMD = {
   GET_PROTOCOL_VERSION: 0x01,
+  GET_KEYBOARD_VALUE: 0x02,
   DYNAMIC_KEYMAP_SET_KEYCODE: 0x05,
   DYNAMIC_KEYMAP_GET_LAYER_COUNT: 0x11,
   DYNAMIC_KEYMAP_GET_BUFFER: 0x12,
   VIAL_PREFIX: 0xfe,
   UNHANDLED: 0xff,
 } as const;
-const VIAL = { GET_KEYBOARD_ID: 0x00 } as const;
+const VIAL = {
+  GET_KEYBOARD_ID: 0x00,
+  GET_UNLOCK_STATUS: 0x05,
+  UNLOCK_START: 0x06,
+  UNLOCK_POLL: 0x07,
+  LOCK: 0x08,
+} as const;
+/* Sub-command of GET_KEYBOARD_VALUE: the state of every switch */
+const SWITCH_MATRIX_STATE = 0x03;
+/* Vial counts this many 100 ms ticks of the unlock keys held (quantum/vial.c) */
+export const VIAL_UNLOCK_COUNTER_MAX = 50;
+
+export type UnlockStatus = {
+  unlocked: boolean;
+  inProgress: boolean;
+  /* matrix positions [row, col] to hold to unlock */
+  keys: Array<[number, number]>;
+};
+
+export type UnlockProgress = {
+  unlocked: boolean;
+  inProgress: boolean;
+  /* ticks left: VIAL_UNLOCK_COUNTER_MAX when not held, 0 when done */
+  counter: number;
+};
 
 /* Bazecor shows this many palette colours. */
 const PALETTE_COLORS = 16;
@@ -209,6 +234,53 @@ class ViaKeyboard {
     const result = this.queue.then(run, run);
     this.queue = result.catch((): undefined => undefined);
     return result;
+  };
+
+  /* ---------- Vial unlock and switch matrix ---------- */
+
+  /** Plain VIA keyboards have no lock; Vial ones start locked after every power-up. */
+  get hasVialLock() {
+    return this.vialProtocol >= 0;
+  }
+
+  unlockStatus = async (): Promise<UnlockStatus> => {
+    if (!this.hasVialLock) return { unlocked: true, inProgress: false, keys: [] };
+    const r = await this.send([CMD.VIAL_PREFIX, VIAL.GET_UNLOCK_STATUS]);
+    const keys: Array<[number, number]> = [];
+    // Pairs of [row, col] from byte 2, the rest is 0xFF
+    for (let i = 2; i + 1 < r.length && r[i] !== 0xff; i += 2) keys.push([r[i], r[i + 1]]);
+    return { unlocked: r[0] === 1, inProgress: r[1] === 1, keys };
+  };
+
+  /** Starts an unlock: the keys from unlockStatus() must then be held while unlockPoll() runs every 100+ ms. */
+  unlockStart = async () => {
+    await this.send([CMD.VIAL_PREFIX, VIAL.UNLOCK_START]);
+  };
+
+  unlockPoll = async (): Promise<UnlockProgress> => {
+    const r = await this.send([CMD.VIAL_PREFIX, VIAL.UNLOCK_POLL]);
+    return { unlocked: r[0] === 1, inProgress: r[1] === 1, counter: r[2] };
+  };
+
+  lock = async () => {
+    if (this.hasVialLock) await this.send([CMD.VIAL_PREFIX, VIAL.LOCK]);
+  };
+
+  /**
+   * Which switches are down right now, as [matrix row][matrix col]. Vial answers only once unlocked
+   * (locked, it echoes the request back, which reads as "nothing pressed").
+   */
+  readMatrix = async (): Promise<boolean[][]> => {
+    const { matrixRows, matrixCols } = this.layout;
+    const bytesPerRow = Math.ceil(matrixCols / 8);
+    const r = await this.send([CMD.GET_KEYBOARD_VALUE, SWITCH_MATRIX_STATE]);
+    return Array.from({ length: matrixRows }, (_, row) => {
+      // Rows from byte 2, most significant byte first; bit c is column c
+      const start = 2 + row * bytesPerRow;
+      let value = 0;
+      for (let b = 0; b < bytesPerRow; b += 1) value = (value << 8) | r[start + b];
+      return Array.from({ length: matrixCols }, (__, col) => ((value >> col) & 1) === 1);
+    });
   };
 
   /* ---------- keymap ---------- */

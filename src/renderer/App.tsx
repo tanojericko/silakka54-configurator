@@ -30,6 +30,7 @@ import Dark from "@Renderer/theme/DarkTheme";
 import Header from "@Renderer/modules/NavigationMenu";
 import LayoutEditor from "@Renderer/views/LayoutEditor";
 import Preferences from "@Renderer/views/Preferences";
+import KeyTester from "@Renderer/views/KeyTester";
 
 import ToastMessage from "@Renderer/components/atoms/ToastMessage";
 import { IconPlug } from "@Renderer/components/atoms/icons";
@@ -190,6 +191,7 @@ function App() {
               />
             }
           />
+          <Route path="/key-tester" element={<KeyTester />} />
           <Route path="/preferences" element={<Preferences toggleDarkMode={toggleDarkMode} />} />
         </Routes>
       </div>

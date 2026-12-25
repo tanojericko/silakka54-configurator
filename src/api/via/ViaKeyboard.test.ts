@@ -34,6 +34,12 @@ const MO1 = 0x5221;
 class FakeVia {
   eeprom = new Uint8Array(LAYERS * MATRIX_ROWS * MATRIX_COLS * 2);
   sets: number[][] = [];
+
+  // Vial lock, as quantum/vial.c: unlock keys (0,0) and (0,1), 50 ticks while held
+  unlocked = false;
+  unlockInProgress = false;
+  unlockCounter = 50;
+  pressed = new Set<string>();
   opened = false;
   listeners: Array<(e: { data: DataView }) => void> = [];
   vendorId = 0xfeed;
@@ -74,8 +80,48 @@ class FakeVia {
         resp[1] = 0;
         resp[2] = 9;
         break;
-      case 0xfe: // vial get keyboard id: protocol 6, uid 0102030405060708
-        resp.set([6, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
+      case 0xfe:
+        switch (data[1]) {
+          case 0x00: // get keyboard id: protocol 6, uid 0102030405060708
+            resp.set([6, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
+            break;
+          case 0x05: // unlock status
+            resp.fill(0xff);
+            resp.set([this.unlocked ? 1 : 0, this.unlockInProgress ? 1 : 0, 0, 0, 0, 1]);
+            break;
+          case 0x06:
+            this.unlockInProgress = true;
+            this.unlockCounter = 50;
+            break;
+          case 0x07: {
+            if (this.unlockInProgress) {
+              const holding = this.pressed.has("0,0") && this.pressed.has("0,1");
+              if (holding) {
+                this.unlockCounter -= 1;
+                if (this.unlockCounter === 0) {
+                  this.unlockInProgress = false;
+                  this.unlocked = true;
+                }
+              } else this.unlockCounter = 50;
+            }
+            resp.set([this.unlocked ? 1 : 0, this.unlockInProgress ? 1 : 0, this.unlockCounter]);
+            break;
+          }
+          case 0x08:
+            this.unlocked = false;
+            break;
+          default:
+            resp[0] = 0xff;
+        }
+        break;
+      case 0x02: // get keyboard value
+        if (data[1] === 0x03 && this.unlocked) {
+          for (let r = 0; r < MATRIX_ROWS; r += 1) {
+            let v = 0;
+            for (let c = 0; c < MATRIX_COLS; c += 1) if (this.pressed.has(`${r},${c}`)) v |= 1 << c;
+            resp[2 + r] = v;
+          }
+        }
         break;
       case 0x11:
         resp[1] = LAYERS;
@@ -178,6 +224,41 @@ describe("ViaKeyboard on a Silakka54", () => {
     await via.request("keymap.custom", codes.map(String));
     expect(fake.sets).toEqual([[0, 0, 1, 0x021e]]);
     expect(fake.getKey(0, 0, 0)).toBe(0x7c00);
+  });
+
+  it("reads the unlock keys and unlocks after they are held", async () => {
+    const status = await via.unlockStatus();
+    expect(status).toEqual({
+      unlocked: false,
+      inProgress: false,
+      keys: [
+        [0, 0],
+        [0, 1],
+      ],
+    });
+    await via.unlockStart();
+    expect((await via.unlockPoll()).counter).toBe(50); // keys not held yet
+    fake.pressed.add("0,0");
+    fake.pressed.add("0,1");
+    let progress = await via.unlockPoll();
+    expect(progress.counter).toBe(49);
+    while (!progress.unlocked) progress = await via.unlockPoll(); // eslint-disable-line no-await-in-loop
+    expect(progress).toEqual({ unlocked: true, inProgress: false, counter: 0 });
+    await via.lock();
+    expect((await via.unlockStatus()).unlocked).toBe(false);
+  });
+
+  it("reads the switch matrix once unlocked, nothing while locked", async () => {
+    fake.pressed.add("7,4"); // right home row, J
+    fake.pressed.add("4,5"); // left thumb, space
+    const locked = await via.readMatrix();
+    expect(locked.flat().some(Boolean)).toBe(false);
+    fake.unlocked = true;
+    const m = await via.readMatrix();
+    expect(m).toHaveLength(MATRIX_ROWS);
+    expect(m[7][4]).toBe(true);
+    expect(m[4][5]).toBe(true);
+    expect(m.flat().filter(Boolean)).toHaveLength(2);
   });
 
   it("maps every grid key to a unique matrix position", () => {

@@ -28,7 +28,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import NavigationButton from "@Renderer/components/molecules/CustomButton/NavigationButton";
 import { i18n } from "@Renderer/i18n";
 import { NavigationMenuProps } from "@Renderer/types/navigation";
-import { IconKeyboard2Stroke, IconPreferences, IconHome } from "@Renderer/components/atoms/icons";
+import { IconKeyboard2Stroke, IconPreferences, IconHome, IconKeyTester } from "@Renderer/components/atoms/icons";
 
 function NavigationMenu(props: NavigationMenuProps) {
   const location = useLocation();
@@ -78,6 +78,24 @@ function NavigationMenu(props: NavigationMenuProps) {
                       selected={currentPage === "/editor"}
                       buttonText={i18n.app.menu.editor}
                       icoSVG={<IconKeyboard2Stroke />}
+                      disabled={loading}
+                    />
+                  </Link>
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <AnimatePresence mode="popLayout">
+              {connected && pages.keymap && (
+                <motion.div initial={linkVariants.hidden} animate={linkVariants.visible} exit={linkVariants.hidden}>
+                  <Link
+                    to="/key-tester"
+                    onClick={linkHandler}
+                    className={`list-link flex hover:no-underline ${loading ? "disabled pointer-events-none" : ""}`}
+                  >
+                    <NavigationButton
+                      selected={currentPage === "/key-tester"}
+                      buttonText="Key Tester"
+                      icoSVG={<IconKeyTester />}
                       disabled={loading}
                     />
                   </Link>

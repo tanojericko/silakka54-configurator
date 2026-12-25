@@ -63,6 +63,7 @@ import IconKeys2TapHold from "./IconKeys2TapHold";
 import IconKeysHold from "./IconKeysHold";
 import IconKeysLight from "./IconKeysLight";
 import IconKeysPress from "./IconKeysPress";
+import IconKeyTester from "./IconKeyTester";
 import IconKeysRelease from "./IconKeysRelease";
 import IconKeysStopWatch from "./IconKeysStopWatch";
 import IconKeysTapHold from "./IconKeysTapHold";
@@ -190,6 +191,7 @@ export {
   IconKeysHold,
   IconKeysLight,
   IconKeysPress,
+  IconKeyTester,
   IconKeysRelease,
   IconKeysStopWatch,
   IconKeysTapHold,
