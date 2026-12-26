@@ -46,6 +46,7 @@ const Preferences = lazy(() => import(/* webpackChunkName: "settings" */ "@Rende
 const KeyTester = lazy(() => import(/* webpackChunkName: "key-tester" */ "@Renderer/views/KeyTester"));
 const MacrosEditor = lazy(() => import(/* webpackChunkName: "macros" */ "@Renderer/views/MacrosEditor"));
 const TapDanceEditor = lazy(() => import(/* webpackChunkName: "tap-dance" */ "@Renderer/views/TapDanceEditor"));
+const KeyOverridesEditor = lazy(() => import(/* webpackChunkName: "key-overrides" */ "@Renderer/views/KeyOverridesEditor"));
 const CombosEditor = lazy(() => import(/* webpackChunkName: "combos" */ "@Renderer/views/CombosEditor"));
 const QmkSettingsEditor = lazy(() => import(/* webpackChunkName: "qmk-settings" */ "@Renderer/views/QmkSettingsEditor"));
 const BackupView = lazy(() => import(/* webpackChunkName: "backup" */ "@Renderer/views/BackupView"));
@@ -227,6 +228,17 @@ function App() {
               path="/combos"
               element={
                 <CombosEditor
+                  startContext={startContext}
+                  cancelContext={cancelContext}
+                  saveButtonRef={saveButtonRef}
+                  discardChangesButtonRef={discardChangesButtonRef}
+                />
+              }
+            />
+            <Route
+              path="/key-overrides"
+              element={
+                <KeyOverridesEditor
                   startContext={startContext}
                   cancelContext={cancelContext}
                   saveButtonRef={saveButtonRef}

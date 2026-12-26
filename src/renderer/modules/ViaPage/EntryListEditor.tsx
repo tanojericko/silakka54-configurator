@@ -92,7 +92,7 @@ export function EntryListEditor<T>(props: EntryListEditorProps<T>) {
             <ol className="list-none p-0 m-0 flex flex-col gap-3">
               {visible.map(({ e, i }) => (
                 <li key={i} className="flex flex-wrap items-center gap-3 p-4 rounded-regular bg-white/70 dark:bg-gray-700/50">
-                  <span className="w-16 text-sm font-semibold">{entryName(i)}</span>
+                  <span className="min-w-16 whitespace-nowrap text-sm font-semibold">{entryName(i)}</span>
                   {renderEntry(e, i, next => setEntries(all => all.map((x, j) => (j === i ? next : x))))}
                   {changed[i] && <span className="ml-auto text-xs font-semibold text-purple-200">Not saved</span>}
                 </li>

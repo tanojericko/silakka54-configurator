@@ -36,6 +36,18 @@ export const IconNavCombos = () => (
   </Nav>
 );
 
+/* A modifier and a key, swapped for another key: key overrides */
+export const IconNavKeyOverride = () => (
+  <Nav>
+    <rect x="6" y="8" width="12" height="10" rx="2" />
+    <path d="M12 11v4M10 13h4" />
+    <rect x="24" y="8" width="12" height="10" rx="2" />
+    <path d="M12 22v4c0 2 1.5 3.5 3.5 3.5H24" />
+    <path d="m21 26.5 3 3-3 3" />
+    <rect x="26" y="25" width="10" height="9" rx="2" />
+  </Nav>
+);
+
 /* Sliders: QMK settings */
 export const IconNavTuning = () => (
   <Nav>

@@ -13,6 +13,7 @@ import { kaleidoscopeToQmk, qmkToKaleidoscope, resetQmkPool } from "./keycodes";
 import { decodeMacros, encodeMacros, Macro } from "./macros";
 import { decodeSetting, encodeSetting, isKnownQsid } from "./qmkSettings";
 import { VIA_USB_IDS } from "./viaIds";
+import { KeyOverride, decodeKeyOverride, encodeKeyOverride } from "./keyOverrides";
 
 export const VIA_USAGE_PAGE = 0xff60;
 export const VIA_USAGE = 0x61;
@@ -446,13 +447,17 @@ class ViaKeyboard {
     await this.entry(ENTRY.COMBO_SET, i, [...combo.keys.flatMap(le16), ...le16(combo.output)]);
   };
 
-  /** Key overrides are only carried through backups: the raw 10-byte entry. */
+  /** Key overrides as the raw 10-byte entry (backups), and decoded (the Key Overrides page). */
   getKeyOverrideRaw = async (i: number): Promise<number[]> =>
     Array.from((await this.entry(ENTRY.KEY_OVERRIDE_GET, i)).slice(1, 11));
 
   setKeyOverrideRaw = async (i: number, raw: number[]) => {
     await this.entry(ENTRY.KEY_OVERRIDE_SET, i, raw.slice(0, 10));
   };
+
+  getKeyOverride = async (i: number): Promise<KeyOverride> => decodeKeyOverride(await this.getKeyOverrideRaw(i));
+
+  setKeyOverride = async (i: number, ko: KeyOverride) => this.setKeyOverrideRaw(i, encodeKeyOverride(ko));
 
   /* ---------- QMK settings ---------- */
 

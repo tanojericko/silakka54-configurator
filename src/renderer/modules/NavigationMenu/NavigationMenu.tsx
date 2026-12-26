@@ -30,13 +30,20 @@ import { i18n } from "@Renderer/i18n";
 import { NavigationMenuProps } from "@Renderer/types/navigation";
 import { IconKeyboard2Stroke, IconPreferences, IconHome, IconKeyTester, IconRobot } from "@Renderer/components/atoms/icons";
 
-import { IconNavBackup, IconNavCombos, IconNavTapDance, IconNavTuning } from "@Renderer/components/atoms/icons/NavIcons";
+import {
+  IconNavBackup,
+  IconNavCombos,
+  IconNavKeyOverride,
+  IconNavTapDance,
+  IconNavTuning,
+} from "@Renderer/components/atoms/icons/NavIcons";
 
 /* Pages that work on the connected keyboard, after the Layout Editor */
 const DEVICE_PAGES = [
   { to: "/macros", text: "Macros", icon: <IconRobot size="lg" /> },
   { to: "/tap-dance", text: "Tap Dance", icon: <IconNavTapDance /> },
   { to: "/combos", text: "Combos", icon: <IconNavCombos /> },
+  { to: "/key-overrides", text: "Key Overrides", icon: <IconNavKeyOverride /> },
   { to: "/qmk-settings", text: "QMK Settings", icon: <IconNavTuning /> },
   { to: "/key-tester", text: "Key Tester", icon: <IconKeyTester /> },
   { to: "/backup", text: "Backup", icon: <IconNavBackup /> },
