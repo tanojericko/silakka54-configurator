@@ -23,6 +23,7 @@ The half with the USB cable holds the keymap of both halves. Plug in the same ha
 - **QMK Settings:** tapping term, permissive hold, chordal hold, combo time out, one-shot keys, Auto Shift and more, as your firmware offers them.
 - **Key Tester:** press each key and watch it light up, on both halves. Handy for checking switches, solder joints and the TRRS cable. Also asks for the ESC + 1 unlock, and locks the keyboard again when you leave.
 - **Backup:** save everything to a .vil file and restore it. Vial reads these files too, and this app reads Vial's.
+- **Reset:** Reset keymap to default (Layout Editor, layer menu) puts the keys back to your firmware's layout and keeps macros, tap dances, combos and settings. Reset everything (Backup page) puts the whole keyboard back to how the firmware ships.
 - **Works offline:** install it from the browser's address bar (Install app) and it opens without a connection.
 
 ## How it works

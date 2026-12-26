@@ -26,8 +26,6 @@ import { comboBadgeStyles } from "@Renderer/modules/KeyboardCanvas/comboBadges";
 import { ComboType } from "@Renderer/types/combos";
 import { motion } from "framer-motion";
 import { toast } from "react-toastify";
-import { ipcRenderer } from "electron";
-import fs from "fs";
 import log from "electron-log/renderer";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@Renderer/components/atoms/Dialog";
 import ToastMessage from "@Renderer/components/atoms/ToastMessage";
@@ -57,14 +55,23 @@ import Store from "@Renderer/utils/Store";
 import getLanguage from "@Renderer/utils/language";
 import boardKeyLabel from "@Renderer/utils/boardKeyLabel";
 import { ClearLayerDialog } from "@Renderer/components/molecules/CustomModal/ClearLayerDialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@Renderer/components/atoms/AlertDialog";
 import { ComboBreakDialog } from "@Renderer/components/molecules/CustomModal/ComboBreakDialog";
-import { DygmaDeviceInfoType } from "@Renderer/types/dygmaDefs";
+import type ViaKeyboard from "../../api/via/ViaKeyboard";
+import { resetKeymapOnly } from "../../api/via/backup";
 import BlankTable from "../../api/keymap/db/blanks";
 import Keymap, { KeymapDB } from "../../api/keymap";
 import { rgb2w } from "../../api/color";
 import {
-  convertColormapRtoR2,
-  convertKeymapRtoR2,
   parseColormapRaw,
   parseKeymapRaw,
   parseCombosRaw,
@@ -848,6 +855,32 @@ const LayoutEditor = (props: LayoutEditorProps) => {
     setClearConfirmationOpen(true);
   };
 
+  // Reset keymap: every layer back to the firmware's default; the rest of the keyboard is kept
+  const [resetOpen, setResetOpen] = useState(false);
+  const resetKeymap = async () => {
+    const { currentDevice } = state;
+    const via = currentDevice?.port as ViaKeyboard | undefined;
+    if (!via) return;
+    setResetOpen(false);
+    setLoading(true);
+    try {
+      await resetKeymapOnly(via);
+      currentDevice.forgetCache();
+      setModified(false);
+      cancelContext();
+      await scanKeyboard(currentLanguageLayout);
+      toast.success(<ToastMessage title="Keymap reset" content="Every layer is back to the firmware's default." />, {
+        autoClose: 3000,
+        icon: "",
+      });
+    } catch (e) {
+      log.error("Keymap reset failed", e);
+      toast.error(<ToastMessage title="Keymap not reset" content={(e as Error).message} />, { icon: "" });
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const cancelClear = () => {
     setClearConfirmationOpen(false);
   };
@@ -909,75 +942,6 @@ const LayoutEditor = (props: LayoutEditorProps) => {
     startContext();
   };
 
-  const importLayer = (data: {
-    device?: DygmaDeviceInfoType;
-    language?: string;
-    layerNames: LayerType[];
-    layerName?: string;
-    keymap: KeyType[];
-    colormap: number[];
-    palette: PaletteType[];
-  }) => {
-    const { currentDevice } = state;
-    log.info("not loading the palette: ", palette);
-    // if (data.palette.length > 0) state.palette = data.palette;
-    const lNames = layerNames.slice();
-    if (data.layerNames !== null) {
-      if (data.layerName && currentLayer) {
-        lNames[currentLayer] = { name: data.layerName, id: currentLayer };
-      }
-      setLayerNames(lNames);
-    }
-    let cleanKeymap: KeyType[];
-    let cleanColormap: number[];
-    if (currentDevice?.device.info.product === "Raise2" && (data.device?.product === "Raise" || data.colormap.length === 132)) {
-      cleanKeymap = convertKeymapRtoR2(
-        data.keymap.map(k => k.keyCode),
-        currentDevice?.device.info.keyboardType,
-      ).map(k => keymapDB.parse(k));
-      cleanColormap = convertColormapRtoR2(data.colormap, currentDevice?.device.info.keyboardType, "Raise");
-    } else {
-      cleanKeymap = data.keymap.map(key => {
-        let localKey = key;
-        if (typeof localKey.extraLabel === "object" || typeof localKey.label === "object")
-          localKey = keymapDB.parse(localKey.keyCode);
-        return localKey;
-      });
-      cleanColormap = data.colormap;
-    }
-    if (data.keymap.length > 0 && data.colormap.length > 0) {
-      if (keymap.onlyCustom) {
-        if (currentLayer >= 0) {
-          const newKeymap = keymap.custom.slice();
-          newKeymap[currentLayer] = cleanKeymap;
-          const newColormap = colorMap.slice();
-          newColormap[currentLayer] = cleanColormap;
-          setKeymap({
-            default: keymap.default,
-            custom: newKeymap,
-            onlyCustom: keymap.onlyCustom,
-          });
-          setColorMap(newColormap);
-        }
-      } else if (currentLayer >= keymap.default.length) {
-        const defLength = keymap.default.length;
-        const newKeymap = keymap.custom.slice();
-        newKeymap[currentLayer - defLength] = cleanKeymap;
-        const newColormap = colorMap.slice();
-        newColormap[currentLayer - defLength] = cleanColormap;
-
-        setKeymap({
-          default: keymap.default,
-          custom: newKeymap,
-          onlyCustom: keymap.onlyCustom,
-        });
-        setColorMap(newColormap);
-      }
-    }
-    setModified(true);
-    startContext();
-  };
-
   const toChangeAllKeysColor = (colorIndex: number, start: number, end: number) => {
     const colormap = colorMap.slice();
     colormap[currentLayer] = colormap[currentLayer].fill(colorIndex, start, end);
@@ -1001,138 +965,6 @@ const LayoutEditor = (props: LayoutEditorProps) => {
     }
 
     return { Layer, kbtype };
-  };
-
-  const toImport = async () => {
-    const options = {
-      title: "Load Layer/s file",
-      buttonLabel: "Load Layer/s",
-      filters: [
-        { name: "Json", extensions: ["json"] },
-        { name: "All Files", extensions: ["*"] },
-      ],
-    };
-
-    const resp = await ipcRenderer.invoke("open-dialog", options);
-    if (!resp.canceled) {
-      // log.info(resp.filePaths);
-      let layers;
-      try {
-        layers = JSON.parse(fs.readFileSync(resp.filePaths[0], "utf-8"));
-        // log.info(layers, Array.isArray(layers.keymap));
-        if (Array.isArray(layers.keymap)) {
-          // log.info(layers.keymap[0]);
-          importLayer(layers);
-          toast.success(
-            <ToastMessage
-              title={i18n.editor.importSuccessCurrentLayerTitle}
-              content={i18n.editor.importSuccessCurrentLayer}
-              icon={<IconArrowDownWithLine />}
-            />,
-            {
-              autoClose: 2000,
-              icon: "",
-            },
-          );
-        } else {
-          // log.info(layers.keymap.custom[0]);
-          setLayerNames(layers.layerNames);
-          setKeymap(layers.keymap);
-          setColorMap(layers.colormap);
-          setPalette(layers.palette);
-          setSuperkeys(layers.superkeys ? layers.superkeys : []);
-          setModified(true);
-          startContext();
-          toast.success(i18n.editor.importSuccessAllLayers, {
-            autoClose: 2000,
-          });
-        }
-      } catch (e) {
-        log.error(e);
-        toast.error(
-          <ToastMessage
-            title={i18n.errors.preferenceFailOnSave}
-            content={i18n.errors.invalidLayerFile}
-            icon={<IconArrowDownWithLine />}
-          />,
-          {
-            autoClose: 2000,
-            icon: "",
-          },
-        );
-      }
-    } else {
-      log.info("user closed SaveDialog");
-    }
-  };
-
-  const toExport = async () => {
-    let localLayerData;
-    let localIsReadOnly;
-    if (keymap.onlyCustom) {
-      localIsReadOnly = currentLayer < 0;
-      localLayerData = localIsReadOnly ? keymap.default[currentLayer + keymap.default.length] : keymap.custom[currentLayer];
-    } else {
-      localIsReadOnly = currentLayer < keymap.default.length;
-      localLayerData = localIsReadOnly ? keymap.default[currentLayer] : keymap.custom[currentLayer - keymap.default.length];
-    }
-    const { currentDevice } = state;
-    const info = currentDevice?.device.info;
-    const data = JSON.stringify(
-      {
-        device: info,
-        language: currentLanguageLayout,
-        layerNames,
-        keymap: localLayerData,
-        colormap: colorMap[currentLayer],
-        palette,
-      },
-      null,
-      2,
-    );
-    const options = {
-      title: "Save Layer file",
-      defaultPath: `${layerNames[currentLayer].name}.json`,
-      buttonLabel: "Save Layer",
-      filters: [
-        { name: "Json", extensions: ["json"] },
-        { name: "All Files", extensions: ["*"] },
-      ],
-    };
-
-    try {
-      const path = await ipcRenderer.invoke("save-dialog", options);
-      if (typeof path !== "undefined") {
-        log.info("path & data to export to: ", path, data);
-        fs.writeFileSync(path, data);
-        toast.success(
-          <ToastMessage
-            title={i18n.editor.exportSuccessCurrentLayer}
-            content={i18n.editor.exportSuccessCurrentLayerContent}
-            icon={<IconArrowUpWithLine />}
-          />,
-          {
-            autoClose: 2000,
-            icon: "",
-          },
-        );
-      } else {
-        log.info("user closed SaveDialog");
-      }
-    } catch (error) {
-      log.error(error);
-      toast.error(
-        <ToastMessage
-          title={i18n.errors.exportFailed}
-          content={i18n.errors.exportError + error}
-          icon={<IconArrowUpWithLine />}
-        />,
-        {
-          autoClose: 2000,
-          icon: "",
-        },
-      );
-    }
   };
 
   const toggleMacroModal = () => {
@@ -1412,9 +1244,8 @@ const LayoutEditor = (props: LayoutEditorProps) => {
               selectedItem={currentLayer}
               subtitle={i18n.editor.layers.title}
               updateItem={onLayerNameChange}
-              exportFunc={toExport}
-              importFunc={toImport}
               clearFunc={confirmClear}
+              resetFunc={() => setResetOpen(true)}
               copyFunc={copyFromDialog}
               editModeActual={modeselect}
               editModeFunc={modeSelectToggle}
@@ -1477,6 +1308,25 @@ const LayoutEditor = (props: LayoutEditorProps) => {
             )}
           </div>
         </div>
+
+        <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Reset the keymap to default?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Every key on every layer goes back to the layout built into your firmware. Your macros, tap dances, combos and QMK
+                settings stay as they are. You can&apos;t undo this, so save a backup on the Backup page first if you may want
+                this layout again.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel buttonVariant="outline">Cancel</AlertDialogCancel>
+              <AlertDialogAction buttonVariant="destructive" onClick={resetKeymap}>
+                Reset keymap
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         <ClearLayerDialog
           open={clearConfirmationOpen}

@@ -35,6 +35,8 @@ class FakeVia {
   eeprom = new Uint8Array(LAYERS * MATRIX_ROWS * MATRIX_COLS * 2);
   sets: number[][] = [];
 
+  compiled = new Uint8Array(0); // the keymap in the firmware's flash, for reset
+
   // Vial lock, as quantum/vial.c: unlock keys (0,0) and (0,1), 50 ticks while held
   unlocked = false;
   unlockInProgress = false;
@@ -176,6 +178,20 @@ class FakeVia {
       case 0x0c:
         resp[1] = 4;
         break;
+      case 0x06: // dynamic_keymap_reset: layers from the compiled keymap, Vial data to defaults
+        this.eeprom.set(this.compiled);
+        this.tapDance = this.tapDance.map(() => [0, 0, 0, 0, 0, 0, 0, 0, 200, 0]);
+        this.combos = this.combos.map(() => Array(10).fill(0));
+        this.keyOverrides = this.keyOverrides.map(() => Array(10).fill(0));
+        this.settings = new Map([
+          [7, [200, 0]],
+          [22, [0]],
+          [26, [1]],
+        ]);
+        break;
+      case 0x10:
+        this.macroBuffer.fill(0);
+        break;
       case 0x0d:
         resp[1] = 0;
         resp[2] = this.macroBuffer.length;
@@ -237,6 +253,7 @@ describe("ViaKeyboard on a Silakka54", () => {
   beforeEach(async () => {
     fake = new FakeVia();
     loadDefaultKeymap(fake);
+    fake.compiled = fake.eeprom.slice();
     const { default: Silakka54 } = await import("../hardware-silakka54");
     const dev = fake as unknown as ViaHIDDevice;
     dev.device = Silakka54;
@@ -379,6 +396,37 @@ describe("ViaKeyboard on a Silakka54", () => {
       keyOverrides: 0,
       settings: 0,
     });
+  });
+
+  it("resets only the keymap, keeping tap dance, combos, settings and macros", async () => {
+    const { resetKeymapOnly } = await import("./backup");
+    fake.unlocked = true;
+    fake.setKey(0, 0, 0, 0x2b); // ESC spot changed to TAB
+    const td = { onTap: 0x04, onHold: 0xe0, onDoubleTap: 0, onTapHold: 0, tappingTerm: 180 };
+    await via.setTapDance(0, td);
+    await via.setCombo(0, { keys: [0x0d, 0x0e, 0, 0], output: 0x29 });
+    await via.setSetting(7, 250);
+    await via.writeMacros([[{ type: "text", text: "hi" }], [], [], []]);
+    await resetKeymapOnly(via);
+    expect(fake.getKey(0, 0, 0)).toBe(KC.ESC); // back to the default
+    expect(await via.getTapDance(0)).toEqual(td);
+    expect((await via.getCombo(0)).output).toBe(0x29);
+    expect(await via.getSetting(7)).toBe(250);
+    expect((await via.readMacros()).macros[0]).toEqual([{ type: "text", text: "hi" }]);
+  });
+
+  it("resets everything", async () => {
+    const { resetEverything } = await import("./backup");
+    fake.unlocked = true;
+    fake.setKey(0, 0, 0, 0x2b);
+    await via.setCombo(0, { keys: [0x0d, 0x0e, 0, 0], output: 0x29 });
+    await via.setSetting(7, 250);
+    await via.writeMacros([[{ type: "text", text: "hi" }], [], [], []]);
+    await resetEverything(via);
+    expect(fake.getKey(0, 0, 0)).toBe(KC.ESC);
+    expect((await via.getCombo(0)).output).toBe(0);
+    expect(await via.getSetting(7)).toBe(200);
+    expect((await via.readMacros()).macros).toEqual([[], [], [], []]);
   });
 
   it("maps every grid key to a unique matrix position", () => {

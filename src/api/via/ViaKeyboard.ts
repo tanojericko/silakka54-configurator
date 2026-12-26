@@ -18,16 +18,20 @@ export const VIA_USAGE_PAGE = 0xff60;
 export const VIA_USAGE = 0x61;
 const REPORT_SIZE = 32;
 const TIMEOUT_MS = 1500;
+/* A reset rewrites the whole keymap storage before the keyboard answers */
+const RESET_TIMEOUT_MS = 20000;
 
 /* VIA command ids (quantum/via.h) */
 const CMD = {
   GET_PROTOCOL_VERSION: 0x01,
   GET_KEYBOARD_VALUE: 0x02,
   DYNAMIC_KEYMAP_SET_KEYCODE: 0x05,
+  DYNAMIC_KEYMAP_RESET: 0x06,
   DYNAMIC_KEYMAP_MACRO_GET_COUNT: 0x0c,
   DYNAMIC_KEYMAP_MACRO_GET_BUFFER_SIZE: 0x0d,
   DYNAMIC_KEYMAP_MACRO_GET_BUFFER: 0x0e,
   DYNAMIC_KEYMAP_MACRO_SET_BUFFER: 0x0f,
+  DYNAMIC_KEYMAP_MACRO_RESET: 0x10,
   DYNAMIC_KEYMAP_GET_LAYER_COUNT: 0x11,
   DYNAMIC_KEYMAP_GET_BUFFER: 0x12,
   VIAL_PREFIX: 0xfe,
@@ -240,7 +244,7 @@ class ViaKeyboard {
   };
 
   /** One VIA request/response, serialised: VIA answers in the order it is asked. */
-  send = (bytes: number[]): Promise<Uint8Array> => {
+  send = (bytes: number[], timeoutMs = TIMEOUT_MS): Promise<Uint8Array> => {
     const run = () =>
       new Promise<Uint8Array>((resolve, reject) => {
         const report = new Uint8Array(REPORT_SIZE);
@@ -257,7 +261,7 @@ class ViaKeyboard {
         timer = setTimeout(() => {
           this.connectedDevice.removeEventListener("inputreport", onReport);
           reject(new ViaError(`VIA command 0x${bytes[0].toString(16)} timed out`));
-        }, TIMEOUT_MS);
+        }, timeoutMs);
         this.connectedDevice.addEventListener("inputreport", onReport);
         this.connectedDevice.sendReport(0, report).catch(err => {
           clearTimeout(timer);
@@ -340,6 +344,22 @@ class ViaKeyboard {
     }
     this.keymapCache = undefined;
     return written;
+  };
+
+  /* ---------- resets ---------- */
+
+  /**
+   * Vial's keymap reset: every layer back to the firmware's compiled keymap, and also the QMK
+   * settings, tap dances, combos and key overrides back to their defaults. Macros are kept.
+   */
+  resetDynamicKeymap = async () => {
+    await this.send([CMD.DYNAMIC_KEYMAP_RESET], RESET_TIMEOUT_MS);
+    this.keymapCache = undefined;
+  };
+
+  /** Empties every macro. */
+  resetMacros = async () => {
+    await this.send([CMD.DYNAMIC_KEYMAP_MACRO_RESET], RESET_TIMEOUT_MS);
   };
 
   /* ---------- macros ---------- */

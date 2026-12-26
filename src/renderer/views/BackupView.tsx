@@ -23,12 +23,22 @@ import { PageHeader } from "@Renderer/modules/PageHeader";
 import { Button } from "@Renderer/components/atoms/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@Renderer/components/atoms/Card";
 import ToastMessage from "@Renderer/components/atoms/ToastMessage";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@Renderer/components/atoms/AlertDialog";
 import Store from "@Renderer/utils/Store";
 import { Neuron } from "@Renderer/types/neurons";
 import { useVialUnlock, useUnlockKeyNames, UnlockPanel } from "../modules/VialUnlock";
 import { useVia } from "../modules/ViaPage";
 import { Backup, fromVil, toVil } from "../../api/via/vil";
-import { backupChangesMacros, readBackup, restoreBackup } from "../../api/via/backup";
+import { backupChangesMacros, readBackup, resetEverything, restoreBackup } from "../../api/via/backup";
 import { encodeMacro } from "../../api/via/macros";
 
 const store = Store.getStore();
@@ -72,7 +82,8 @@ type Pending = { backup: Backup; name: string; macrosDiffer: boolean };
 
 const BackupView = () => {
   const { device, via } = useVia();
-  const [busy, setBusy] = useState<"" | "export" | "restore">("");
+  const [busy, setBusy] = useState<"" | "export" | "restore" | "reset">("");
+  const [resetOpen, setResetOpen] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState("");
   const [wantMacros, setWantMacros] = useState(false);
@@ -133,6 +144,25 @@ const BackupView = () => {
     } catch (e) {
       log.warn("Restore failed", e);
       toast.error(<ToastMessage title="Restore failed" content={(e as Error).message} />, { icon: "" });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const reset = async () => {
+    if (!via) return;
+    setResetOpen(false);
+    setBusy("reset");
+    try {
+      await resetEverything(via);
+      device?.forgetCache();
+      toast.success(<ToastMessage title="Keyboard reset" content="Everything is back to how the firmware ships." />, {
+        autoClose: 4000,
+        icon: "",
+      });
+    } catch (e) {
+      log.warn("Reset failed", e);
+      toast.error(<ToastMessage title="Reset failed" content={(e as Error).message} />, { icon: "" });
     } finally {
       setBusy("");
     }
@@ -240,7 +270,44 @@ const BackupView = () => {
             )}
           </CardContent>
         </Card>
+
+        <Card variant="default">
+          <CardHeader>
+            <CardTitle variant="default">Reset everything</CardTitle>
+            <CardDescription className="mt-1">
+              Puts the whole keyboard back to how the firmware ships: the default keymap, no macros, tap dances or combos, and
+              default QMK settings. Use it to start over after a setup that went wrong. To reset only the keys, use Reset keymap
+              to default in the Layout Editor&apos;s layer menu instead.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button variant="outline" size="md" onClick={() => setResetOpen(true)} disabled={busy !== "" || !via}>
+              {busy === "reset" ? "Resetting…" : "Reset everything…"}
+            </Button>
+          </CardContent>
+        </Card>
       </div>
+
+      <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Reset the whole keyboard?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Your keymap, macros, tap dances, combos and QMK settings will be replaced by the firmware&apos;s defaults. This
+              can&apos;t be undone, except from a backup.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel buttonVariant="outline">Cancel</AlertDialogCancel>
+            <Button variant="outline" size="md" onClick={exportBackup} disabled={busy !== ""}>
+              {busy === "export" ? "Reading the keyboard…" : "Download a backup first"}
+            </Button>
+            <AlertDialogAction buttonVariant="destructive" onClick={reset}>
+              Reset everything
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };

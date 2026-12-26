@@ -27,6 +27,7 @@ import {
   IconArrowUpWithLine,
   IconArrowDownWithLine,
   IconSettings,
+  IconRefresh,
 } from "@Renderer/components/atoms/icons";
 import ToggleGroupKeyboardViewMode from "@Renderer/components/molecules/CustomToggleGroup/ToggleGroupKeyboardViewMode";
 
@@ -57,6 +58,7 @@ const LayerSelector: React.FC<any> = ({
   editModeFunc,
   exportToPdf,
   updateItem,
+  resetFunc,
 }) => {
   const [show, setShow] = useState(false);
   const toggleShow = () => setShow(!show);
@@ -118,18 +120,27 @@ const LayerSelector: React.FC<any> = ({
               <DropdownMenuItem className="flex gap-2" onSelect={toggleShow}>
                 <IconPen /> {i18n.app.menu.changeName}
               </DropdownMenuItem>
-              <DropdownMenuItem className="flex gap-2" onSelect={exportFunc}>
-                <IconArrowUpWithLine /> {i18n.editor.layers.exportTitle}
-              </DropdownMenuItem>
-              <DropdownMenuItem className="flex gap-2" onSelect={importFunc}>
-                <IconArrowDownWithLine /> {i18n.editor.layers.importTitle}
-              </DropdownMenuItem>
+              {exportFunc && (
+                <DropdownMenuItem className="flex gap-2" onSelect={exportFunc}>
+                  <IconArrowUpWithLine /> {i18n.editor.layers.exportTitle}
+                </DropdownMenuItem>
+              )}
+              {importFunc && (
+                <DropdownMenuItem className="flex gap-2" onSelect={importFunc}>
+                  <IconArrowDownWithLine /> {i18n.editor.layers.importTitle}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem className="flex gap-2" onSelect={copyFunc}>
                 <IconClone /> {i18n.editor.layers.copyFrom}
               </DropdownMenuItem>
               <DropdownMenuItem className="flex gap-2" onSelect={clearFunc}>
                 <IconDelete /> {i18n.editor.layers.clearLayer}
               </DropdownMenuItem>
+              {resetFunc && (
+                <DropdownMenuItem className="flex gap-2" onSelect={resetFunc}>
+                  <IconRefresh /> Reset keymap to default
+                </DropdownMenuItem>
+              )}
               {/*
               <DropdownMenuSeparator />
               <DropdownMenuItem className="flex gap-2" onSelect={exportToPdf}>

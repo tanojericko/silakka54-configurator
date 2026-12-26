@@ -101,3 +101,19 @@ export const restoreBackup = async (via: ViaKeyboard, backup: Backup, withMacros
   }
   return summary;
 };
+
+/**
+ * Only the layers back to the firmware's default keymap. Vial's reset also clears tap dances,
+ * combos, key overrides and QMK settings, so those are read first and written back after.
+ */
+export const resetKeymapOnly = async (via: ViaKeyboard) => {
+  const keep = await readBackup(via);
+  await via.resetDynamicKeymap();
+  await restoreBackup(via, { ...keep, layout: [] }, false);
+};
+
+/** The whole keyboard back to how the firmware ships: keymap, macros, tap dances, combos, key overrides, settings. */
+export const resetEverything = async (via: ViaKeyboard) => {
+  await via.resetDynamicKeymap();
+  await via.resetMacros();
+};
