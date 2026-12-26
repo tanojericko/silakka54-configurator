@@ -59,7 +59,8 @@ const applyTheme = async (mode: string) => {
 function App() {
   const [pages, setPages] = useState({});
   const [contextBar, setContextBar] = useState(false);
-  const [darkMode, setDarkMode] = useState(false);
+  // index.html already picked the theme before the app loaded: start from it, not from light
+  const [darkMode, setDarkMode] = useState(() => document.documentElement.classList.contains("dark"));
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(false);
 

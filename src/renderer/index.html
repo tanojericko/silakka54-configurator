@@ -6,6 +6,27 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="apple-touch-icon" href="pwa/apple-touch-icon.png" />
+    <!-- Paint the theme's base colour from the first frame, before the app script and its
+         background images arrive, so loading never flashes white. Same choice as applyTheme in
+         App.tsx: the saved theme, else the system's. -->
+    <style>
+      html { background-color: #dcdee8; color-scheme: light; }
+      html.dark { background-color: #221d36; color-scheme: dark; }
+      @media (prefers-color-scheme: dark) {
+        html:not(.light) { background-color: #221d36; color-scheme: dark; }
+      }
+    </style>
+    <script>
+      (function () {
+        var mode = "system";
+        try {
+          var saved = JSON.parse(localStorage.getItem("bazecor-web-config") || "{}");
+          if (saved.settings && saved.settings.darkMode) mode = saved.settings.darkMode;
+        } catch (e) {}
+        var dark = mode === "dark" || (mode !== "light" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.classList.add(dark ? "dark" : "light");
+      })();
+    </script>
 
   </head>
   <body>
