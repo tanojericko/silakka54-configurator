@@ -137,8 +137,11 @@ const LayerSelector: React.FC<any> = ({
                 <IconDelete /> {i18n.editor.layers.clearLayer}
               </DropdownMenuItem>
               {resetFunc && (
-                <DropdownMenuItem className="flex gap-2" onSelect={resetFunc}>
-                  <IconRefresh /> Reset keymap to default
+                <DropdownMenuItem className="flex gap-2 whitespace-nowrap" onSelect={resetFunc}>
+                  <span className="inline-flex w-6 h-6 shrink-0 [&_svg]:w-6 [&_svg]:h-6" aria-hidden="true">
+                    <IconRefresh />
+                  </span>
+                  Reset keymap to default
                 </DropdownMenuItem>
               )}
               {/*

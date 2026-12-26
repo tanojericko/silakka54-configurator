@@ -174,8 +174,8 @@ const MacrosEditor = ({ startContext, cancelContext, saveButtonRef, discardChang
                 />
               </div>
             )}
-            <div className="flex gap-6 items-start">
-              <nav aria-label="Macros" className="w-64 shrink-0 flex flex-col gap-1">
+            <div className="flex flex-col lg:flex-row gap-6 items-stretch lg:items-start">
+              <nav aria-label="Macros" className="w-full lg:w-64 shrink-0 flex flex-row flex-wrap lg:flex-col gap-1">
                 {current.map((m, i) => (
                   <button
                     type="button"
@@ -183,7 +183,7 @@ const MacrosEditor = ({ startContext, cancelContext, saveButtonRef, discardChang
                     key={i}
                     onClick={() => setSelected(i)}
                     aria-current={i === selected}
-                    className={`text-left px-4 py-3 rounded-[6px] transition-colors ${
+                    className={`text-left px-4 py-3 rounded-[6px] transition-colors min-w-[120px] max-w-[220px] lg:max-w-none ${
                       i === selected ? "bg-white dark:bg-gray-700 shadow-sm" : "hover:bg-white/50 dark:hover:bg-gray-700/40"
                     }`}
                   >
@@ -191,7 +191,9 @@ const MacrosEditor = ({ startContext, cancelContext, saveButtonRef, discardChang
                     <span className="block text-xs text-gray-400 dark:text-gray-300 truncate">{summary(m)}</span>
                   </button>
                 ))}
-                <p className={`text-xs mt-3 px-1 ${full ? "text-red-200 font-semibold" : "text-gray-400 dark:text-gray-300"}`}>
+                <p
+                  className={`basis-full text-xs mt-3 px-1 ${full ? "text-red-200 font-semibold" : "text-gray-400 dark:text-gray-300"}`}
+                >
                   {used} of {size} bytes used{full ? ": remove some steps to save" : ""}
                 </p>
               </nav>

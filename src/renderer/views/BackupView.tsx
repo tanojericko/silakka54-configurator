@@ -297,11 +297,13 @@ const BackupView = () => {
               can&apos;t be undone, except from a backup.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel buttonVariant="outline">Cancel</AlertDialogCancel>
-            <Button variant="outline" size="md" onClick={exportBackup} disabled={busy !== ""}>
+          <div className="pt-1">
+            <Button variant="outline" size="sm" onClick={exportBackup} disabled={busy !== ""}>
               {busy === "export" ? "Reading the keyboard…" : "Download a backup first"}
             </Button>
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel buttonVariant="outline">Cancel</AlertDialogCancel>
             <AlertDialogAction buttonVariant="destructive" onClick={reset}>
               Reset everything
             </AlertDialogAction>

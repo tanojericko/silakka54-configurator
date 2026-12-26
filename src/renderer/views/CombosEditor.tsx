@@ -66,10 +66,12 @@ const CombosEditor = ({ startContext, cancelContext, saveButtonRef, discardChang
               />
             </React.Fragment>
           ))}
-          <span className="text-gray-300 px-1" aria-hidden="true">
-            =
+          <span className="inline-flex items-center gap-3">
+            <span className="text-gray-300 px-1" aria-hidden="true">
+              =
+            </span>
+            <KeyField label="Result" value={c.output} onChange={code => change({ ...c, output: code })} />
           </span>
-          <KeyField label="Result" value={c.output} onChange={code => change({ ...c, output: code })} />
           {c.keys.filter(k => k !== 0).length === 1 && (
             <span className="text-xs text-red-200 font-semibold" role="note">
               Combo {i} needs at least two keys
