@@ -47,7 +47,7 @@ import { KeyPickerKeyboard } from "@Renderer/modules/KeyPickerKeyboard";
 // Components
 import LayerSelector from "@Renderer/components/organisms/Select/LayerSelector";
 import { Button } from "@Renderer/components/atoms/Button";
-import { IconArrowDownWithLine, IconArrowUpWithLine } from "@Renderer/components/atoms/icons";
+import { IconArrowDownWithLine } from "@Renderer/components/atoms/icons";
 import LoaderLayout from "@Renderer/components/atoms/loader/loaderLayout";
 import { i18n } from "@Renderer/i18n";
 
@@ -71,6 +71,7 @@ import { resetKeymapOnly } from "../../api/via/backup";
 import BlankTable from "../../api/keymap/db/blanks";
 import Keymap, { KeymapDB } from "../../api/keymap";
 import { rgb2w } from "../../api/color";
+import { KeymapSheet } from "../modules/KeymapSheet/KeymapSheet";
 import {
   parseColormapRaw,
   parseKeymapRaw,
@@ -1005,19 +1006,21 @@ const LayoutEditor = (props: LayoutEditorProps) => {
     setModeselect(data);
   };
 
-  const exportToPdf = () => {
-    toast.info(
-      <ToastMessage
-        title="Feature not yet ready!"
-        content="The feature is not yet ready. its being worked on!"
-        icon={<IconArrowUpWithLine />}
-      />,
-      {
-        autoClose: 2000,
-        icon: "",
-      },
-    );
-  };
+  /* Print keymap: draw every layer into the print-only sheet, then open the browser's print
+   * dialog (where Save as PDF is). The sheet goes away once the dialog closes. */
+  const [printing, setPrinting] = useState(false);
+  const exportToPdf = () => setPrinting(true);
+  useEffect(() => {
+    if (!printing) return undefined;
+    const done = () => setPrinting(false);
+    window.addEventListener("afterprint", done);
+    // let the sheet render first
+    const t = window.setTimeout(() => window.print(), 100);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("afterprint", done);
+    };
+  }, [printing]);
 
   const resetScroll = () => {
     setMouseWheel(0);
@@ -1202,6 +1205,13 @@ const LayoutEditor = (props: LayoutEditorProps) => {
   const layer = (
     // TODO: restore fade effect <fade in appear key={currentLayer}>
     <div className="LayerHolder">
+      {printing && (
+        <KeymapSheet
+          layers={keymap.custom.map((l: KeyType[]) => l.map(boardKeyLabel))}
+          layerName={i => layerName(i + (keymap.onlyCustom ? 0 : keymap.default.length))}
+          title={`${deviceName} keymap`}
+        />
+      )}
       <Layer
         readOnly={isReadOnly}
         index={currentLayer}

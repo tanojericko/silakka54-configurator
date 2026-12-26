@@ -128,7 +128,7 @@ const English = {
       title: "Layers",
       layerLock: "Layer Lock",
       layerLockDescription: "Tap to permanently move to another layer.",
-      exportToPdf: "Export layouts to pdf",
+      exportToPdf: "Print keymap or save as PDF",
       layerToCopy: "You will copy the layout of this layer",
     },
     clear: {
