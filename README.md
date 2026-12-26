@@ -16,14 +16,14 @@ The half with the USB cable holds the keymap of both halves. Plug in the same ha
 
 ## What it can do
 
-- Edit all 8 layers of all 54 keys.
-- Letters, symbols, shortcuts (Ctrl+C, AltGr+E ...), layer keys (hold, toggle, move to), one-shot keys, media and mouse keys.
-- Tap/hold keys: a modifier or a layer when held, a key when tapped (QMK's `MT()` and `LT()`).
-- QMK keys: Bootloader, Reboot, Clear EEPROM, Caps Word, Layer lock, Repeat key, Grave escape.
-- Key labels follow your computer's keyboard layout (Settings > Key Layout).
-- Key Tester: press each key and watch it light up, on both halves. Handy for checking switches, solder joints and the TRRS cable. Vial asks you to hold ESC and 1 for a few seconds first, and the keyboard locks again when you leave the page.
-
-Vial macros, tap dance and combos show on the keys that use them, but are edited in [Vial](https://get.vial.today/) for now.
+- **Layout Editor:** all 8 layers of all 54 keys. Letters, symbols, shortcuts (Ctrl+C, AltGr+E ...), layer keys (hold, toggle, move to), one-shot keys, media and mouse keys, tap/hold keys (a modifier or a layer when held, a key when tapped), and QMK keys: Bootloader, Reboot, Caps Word, Layer lock, Repeat key, your macros and tap dances. Key labels follow your computer's keyboard layout (Settings > Key Layout).
+- **Macros:** type text, tap, press or release keys, wait. Vial only saves macros once you hold ESC and 1 for a few seconds to unlock it.
+- **Tap Dance:** one key, four actions: tap, hold, double tap, tap then hold.
+- **Combos:** press up to four keys together to get another key.
+- **QMK Settings:** tapping term, permissive hold, chordal hold, combo time out, one-shot keys, Auto Shift and more, as your firmware offers them.
+- **Key Tester:** press each key and watch it light up, on both halves. Handy for checking switches, solder joints and the TRRS cable. Also asks for the ESC + 1 unlock, and locks the keyboard again when you leave.
+- **Backup:** save everything to a .vil file and restore it. Vial reads these files too, and this app reads Vial's.
+- **Works offline:** install it from the browser's address bar (Install app) and it opens without a connection.
 
 ## How it works
 

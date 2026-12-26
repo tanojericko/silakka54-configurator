@@ -25,6 +25,15 @@ import Error from "./Error";
 import "./theme/styles.css";
 import { DeviceProvider } from "./DeviceContext";
 import ErrorBoundary from "./ErrorBoundary";
+import { isWeb } from "../web/isWeb";
+
+// Installable and usable offline once loaded (production builds only: in development the cache
+// would hide the changes being worked on)
+if (isWeb && process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(err => console.warn("Service worker not registered", err));
+  });
+}
 
 const container = document.getElementById("root");
 const root = createRoot(container);

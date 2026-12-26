@@ -49,7 +49,7 @@ import { KeyPickerKeyboard } from "@Renderer/modules/KeyPickerKeyboard";
 // Components
 import LayerSelector from "@Renderer/components/organisms/Select/LayerSelector";
 import { Button } from "@Renderer/components/atoms/Button";
-import { IconArrowDownWithLine, IconArrowUpWithLine, IconColorPalette } from "@Renderer/components/atoms/icons";
+import { IconArrowDownWithLine, IconArrowUpWithLine } from "@Renderer/components/atoms/icons";
 import LoaderLayout from "@Renderer/components/atoms/loader/loaderLayout";
 import { i18n } from "@Renderer/i18n";
 
@@ -215,7 +215,6 @@ const LayoutEditor = (props: LayoutEditorProps) => {
   const [isColorButtonSelected, setIsColorButtonSelected] = useState(false);
   const [currentLanguageLayout, setCurrentLanguageLayout] = useState("english");
   const [showMacroModal, setShowMacroModal] = useState(false);
-  const [leftSideModified, setLeftSideModified] = useState(false);
   const [isWireless, setIsWireless] = useState(false);
 
   const [selectedPaletteColor, setSelectedPaletteColor] = useState(-1);
@@ -229,18 +228,8 @@ const LayoutEditor = (props: LayoutEditorProps) => {
   const [ledIndexStart, setLedIndexStart] = useState(80);
   const [scanningStep, setScanningStep] = useState(0);
   const [keymapDB, setkeymapDB] = useState(new KeymapDB());
-  const {
-    darkMode,
-    cancelContext,
-    setLoading,
-    onDisconnect,
-    startContext,
-    inContext,
-    restoredOk,
-    handleSetRestoredOk,
-    saveButtonRef,
-    discardChangesButtonRef,
-  } = props;
+  const { darkMode, cancelContext, setLoading, onDisconnect, startContext, inContext, saveButtonRef, discardChangesButtonRef } =
+    props;
 
   const layoutEditorContainerRef = useRef(null);
 
@@ -510,7 +499,7 @@ const LayoutEditor = (props: LayoutEditorProps) => {
         onDisconnect();
       }
     },
-    [state, setLoading, AnalizeChipID, restoredOk, getColormap, handleSetRestoredOk, keymapDB, onDisconnect],
+    [state, setLoading, AnalizeChipID, getColormap, keymapDB, onDisconnect],
   );
 
   const assignKey = (layer: number, keyIndex: number, keyCode: number) => {
@@ -665,7 +654,6 @@ const LayoutEditor = (props: LayoutEditorProps) => {
       setCurrentKeyIndex(currentKeyIndex);
       setCurrentLedIndex(currentLedIndex);
       setModified(false);
-      setLeftSideModified(false);
       setIsMultiSelected(false);
       setSelectedPaletteColor(null);
       setIsColorButtonSelected(false);
@@ -877,7 +865,6 @@ const LayoutEditor = (props: LayoutEditorProps) => {
   };
 
   const onColorSelect = (colorIndex: number) => {
-    const { currentDevice } = state;
     const isEqualColor = onVerificationColor(colorIndex, currentLayer, currentLedIndex);
     // log.info(
     //   "data from onColorSelect",
@@ -895,7 +882,6 @@ const LayoutEditor = (props: LayoutEditorProps) => {
     if (!isEqualColor && currentKeyIndex >= 0) {
       const colormap = colorMap.slice();
       colormap[currentLayer][currentLedIndex] = colorIndex;
-      if (currentDevice.device.keyboard.ledsLeft.includes(currentLedIndex)) setLeftSideModified(true);
       setIsMultiSelected(true);
       setColorMap(colorMap);
       setSelectedPaletteColor(colorIndex);
@@ -995,7 +981,6 @@ const LayoutEditor = (props: LayoutEditorProps) => {
   const toChangeAllKeysColor = (colorIndex: number, start: number, end: number) => {
     const colormap = colorMap.slice();
     colormap[currentLayer] = colormap[currentLayer].fill(colorIndex, start, end);
-    setLeftSideModified(true);
     setColorMap(colormap);
     setModified(true);
     startContext();
@@ -1242,7 +1227,6 @@ const LayoutEditor = (props: LayoutEditorProps) => {
       const scanner = async () => {
         log.info("Resseting KB Data!!!");
         setModified(false);
-        setLeftSideModified(false);
         setLoading(true);
         setCurrentLayer(previousLayer !== 0 ? previousLayer : 0);
         setPreviousLayer(0);

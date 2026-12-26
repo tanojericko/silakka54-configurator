@@ -40,6 +40,17 @@ class FakeVia {
   unlockInProgress = false;
   unlockCounter = 50;
   pressed = new Set<string>();
+
+  // Macros (count 4, 64-byte buffer), dynamic entries and settings, as quantum/via.c and vial.c
+  macroBuffer = new Uint8Array(64);
+  tapDance: number[][] = Array.from({ length: 4 }, () => Array(10).fill(0));
+  combos: number[][] = Array.from({ length: 8 }, () => Array(10).fill(0));
+  keyOverrides: number[][] = Array.from({ length: 2 }, () => Array(10).fill(0));
+  settings = new Map<number, number[]>([
+    [7, [200, 0]],
+    [22, [0]],
+    [26, [1]],
+  ]);
   opened = false;
   listeners: Array<(e: { data: DataView }) => void> = [];
   vendorId = 0xfeed;
@@ -110,6 +121,42 @@ class FakeVia {
           case 0x08:
             this.unlocked = false;
             break;
+          case 0x09: {
+            // query: qsids greater than msg[2..3], then 0xFFFF
+            const gt = data[2] | (data[3] << 8);
+            resp.fill(0xff);
+            [...this.settings.keys()].filter(q => q > gt).forEach((q, i) => resp.set([q & 0xff, q >> 8], i * 2));
+            break;
+          }
+          case 0x0a: {
+            const v = this.settings.get(data[2] | (data[3] << 8));
+            resp[0] = v ? 0 : 0xff;
+            if (v) resp.set(v, 1);
+            break;
+          }
+          case 0x0b: {
+            const q = data[2] | (data[3] << 8);
+            const v = this.settings.get(q);
+            if (v) this.settings.set(q, Array.from(data.slice(4, 4 + v.length)));
+            resp[0] = v ? 0 : 0xff;
+            break;
+          }
+          case 0x0d: {
+            const lists: { [op: number]: number[][] } = { 1: this.tapDance, 3: this.combos, 5: this.keyOverrides };
+            if (data[2] === 0x00) {
+              resp.fill(0);
+              resp.set([this.tapDance.length, this.combos.length, this.keyOverrides.length, 0]);
+            } else if (data[2] % 2 === 1) {
+              const e = lists[data[2]][data[3]];
+              resp[0] = e ? 0 : 1;
+              if (e) resp.set(e, 1);
+            } else {
+              const list = lists[data[2] - 1];
+              resp[0] = list[data[3]] ? 0 : 1;
+              if (list[data[3]]) list[data[3]] = Array.from(data.slice(4, 14));
+            }
+            break;
+          }
           default:
             resp[0] = 0xff;
         }
@@ -126,6 +173,24 @@ class FakeVia {
       case 0x11:
         resp[1] = LAYERS;
         break;
+      case 0x0c:
+        resp[1] = 4;
+        break;
+      case 0x0d:
+        resp[1] = 0;
+        resp[2] = this.macroBuffer.length;
+        break;
+      case 0x0e: {
+        const off = (data[1] << 8) | data[2];
+        resp.set(this.macroBuffer.slice(off, off + data[3]), 4);
+        break;
+      }
+      case 0x0f: {
+        if (!this.unlocked) break; // Vial: ignored while locked (echoed back)
+        const off = (data[1] << 8) | data[2];
+        this.macroBuffer.set(data.slice(4, 4 + data[3]), off);
+        break;
+      }
       case 0x12: {
         const offset = (data[1] << 8) | data[2];
         resp.set(this.eeprom.slice(offset, offset + data[3]), 4);
@@ -259,6 +324,61 @@ describe("ViaKeyboard on a Silakka54", () => {
     expect(m[7][4]).toBe(true);
     expect(m[4][5]).toBe(true);
     expect(m.flat().filter(Boolean)).toHaveLength(2);
+  });
+
+  it("reads and writes macros, refusing quietly while locked", async () => {
+    expect((await via.readMacros()).macros).toEqual([[], [], [], []]);
+    const macros = [[{ type: "text" as const, text: "hi" }], [], [{ type: "tap" as const, keys: [0x04] }], []];
+    await expect(via.writeMacros(macros)).rejects.toThrow(/unlocked/);
+    fake.unlocked = true;
+    await via.writeMacros(macros);
+    expect((await via.readMacros()).macros).toEqual(macros);
+  });
+
+  it("reads and writes tap dance, combos and settings", async () => {
+    expect(await via.entryCounts()).toEqual({ tapDance: 4, combo: 8, keyOverride: 2, altRepeat: 0 });
+    const td = { onTap: 0x04, onHold: 0xe0, onDoubleTap: 0x05, onTapHold: 0x7c00, tappingTerm: 250 };
+    await via.setTapDance(1, td);
+    expect(await via.getTapDance(1)).toEqual(td);
+    expect(fake.tapDance[1]).toEqual([0x04, 0, 0xe0, 0, 0x05, 0, 0x00, 0x7c, 250, 0]);
+    const combo = { keys: [0x04, 0x05, 0, 0] as [number, number, number, number], output: 0x29 };
+    await via.setCombo(3, combo);
+    expect(await via.getCombo(3)).toEqual(combo);
+    expect(await via.supportedSettings()).toEqual([7, 22, 26]);
+    expect(await via.getSetting(7)).toBe(200);
+    await via.setSetting(7, 300);
+    expect(fake.settings.get(7)).toEqual([300 & 0xff, 300 >> 8]);
+    await expect(via.getTapDance(9)).rejects.toThrow(/refused/);
+  });
+
+  it("backs up everything and restores only what differs", async () => {
+    const { readBackup, restoreBackup } = await import("./backup");
+    fake.unlocked = true;
+    const original = await readBackup(via, ["Base"]);
+    expect(original.layout[0][0][0]).toBe(KC.ESC);
+    expect(original.layout[0][4][0]).toBe(-1); // no key at matrix (4,0)
+    expect(original.uid).toBe(BigInt("0x0807060504030201"));
+    expect(original.settings).toEqual({ 7: 200, 22: 0, 26: 1 });
+
+    const changed = JSON.parse(JSON.stringify({ ...original, uid: undefined }));
+    changed.layout[0][0][0] = 0x2b; // ESC -> TAB
+    changed.macros = [[{ type: "text", text: "x" }]];
+    changed.tapDance[0] = { onTap: 0x04, onHold: 0, onDoubleTap: 0, onTapHold: 0, tappingTerm: 0 };
+    changed.settings[7] = 180;
+    fake.sets = [];
+    const summary = await restoreBackup(via, changed, true);
+    expect(summary).toEqual({ keys: 1, macros: true, tapDance: 1, combos: 0, keyOverrides: 0, settings: 1 });
+    expect(fake.sets).toEqual([[0, 0, 0, 0x2b]]);
+    expect((await via.readMacros()).macros[0]).toEqual([{ type: "text", text: "x" }]);
+    // restoring the same again writes nothing
+    expect(await restoreBackup(via, changed, true)).toEqual({
+      keys: 0,
+      macros: false,
+      tapDance: 0,
+      combos: 0,
+      keyOverrides: 0,
+      settings: 0,
+    });
   });
 
   it("maps every grid key to a unique matrix position", () => {

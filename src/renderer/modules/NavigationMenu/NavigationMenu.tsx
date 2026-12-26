@@ -28,7 +28,19 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import NavigationButton from "@Renderer/components/molecules/CustomButton/NavigationButton";
 import { i18n } from "@Renderer/i18n";
 import { NavigationMenuProps } from "@Renderer/types/navigation";
-import { IconKeyboard2Stroke, IconPreferences, IconHome, IconKeyTester } from "@Renderer/components/atoms/icons";
+import { IconKeyboard2Stroke, IconPreferences, IconHome, IconKeyTester, IconRobot } from "@Renderer/components/atoms/icons";
+
+import { IconNavBackup, IconNavCombos, IconNavTapDance, IconNavTuning } from "@Renderer/components/atoms/icons/NavIcons";
+
+/* Pages that work on the connected keyboard, after the Layout Editor */
+const DEVICE_PAGES = [
+  { to: "/macros", text: "Macros", icon: <IconRobot size="lg" /> },
+  { to: "/tap-dance", text: "Tap Dance", icon: <IconNavTapDance /> },
+  { to: "/combos", text: "Combos", icon: <IconNavCombos /> },
+  { to: "/qmk-settings", text: "QMK Settings", icon: <IconNavTuning /> },
+  { to: "/key-tester", text: "Key Tester", icon: <IconKeyTester /> },
+  { to: "/backup", text: "Backup", icon: <IconNavBackup /> },
+];
 
 function NavigationMenu(props: NavigationMenuProps) {
   const location = useLocation();
@@ -60,7 +72,7 @@ function NavigationMenu(props: NavigationMenuProps) {
   };
   return (
     <div>
-      <div className="navbar navbar-expand navbar-light sticky-top left-navbar bg-gray-25 dark:bg-[#0B0219] sidebar fixed top-0 h-full flex flex-col p-[12px] justify-start items-center transition-all z-[49] wired">
+      <div className="navbar navbar-expand navbar-light sticky-top left-navbar bg-gray-25 dark:bg-[#0B0219] sidebar fixed top-0 h-full flex flex-col p-[12px] justify-start items-center transition-all z-[49] wired overflow-y-auto overflow-x-hidden">
         <div className="brand-image block mt-5 mb-8 mx-0 w-full text-center">
           <img alt="Silakka54 Configurator" src={SilakkaLogo} className="block mx-auto my-0 w-10 aspect-square align-top" />
         </div>
@@ -85,22 +97,19 @@ function NavigationMenu(props: NavigationMenuProps) {
               )}
             </AnimatePresence>
             <AnimatePresence mode="popLayout">
-              {connected && pages.keymap && (
-                <motion.div initial={linkVariants.hidden} animate={linkVariants.visible} exit={linkVariants.hidden}>
-                  <Link
-                    to="/key-tester"
-                    onClick={linkHandler}
-                    className={`list-link flex hover:no-underline ${loading ? "disabled pointer-events-none" : ""}`}
-                  >
-                    <NavigationButton
-                      selected={currentPage === "/key-tester"}
-                      buttonText="Key Tester"
-                      icoSVG={<IconKeyTester />}
-                      disabled={loading}
-                    />
-                  </Link>
-                </motion.div>
-              )}
+              {connected &&
+                pages.keymap &&
+                DEVICE_PAGES.map(p => (
+                  <motion.div key={p.to} initial={linkVariants.hidden} animate={linkVariants.visible} exit={linkVariants.hidden}>
+                    <Link
+                      to={p.to}
+                      onClick={linkHandler}
+                      className={`list-link flex hover:no-underline ${loading ? "disabled pointer-events-none" : ""}`}
+                    >
+                      <NavigationButton selected={currentPage === p.to} buttonText={p.text} icoSVG={p.icon} disabled={loading} />
+                    </Link>
+                  </motion.div>
+                ))}
             </AnimatePresence>
             <Link
               to="/device-manager"

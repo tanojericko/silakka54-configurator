@@ -10,6 +10,8 @@
 import log from "electron-log/renderer";
 import { DygmaDeviceType } from "@Renderer/types/dygmaDefs";
 import { kaleidoscopeToQmk, qmkToKaleidoscope, resetQmkPool } from "./keycodes";
+import { decodeMacros, encodeMacros, Macro } from "./macros";
+import { decodeSetting, encodeSetting, isKnownQsid } from "./qmkSettings";
 import { VIA_USB_IDS } from "./viaIds";
 
 export const VIA_USAGE_PAGE = 0xff60;
@@ -22,6 +24,10 @@ const CMD = {
   GET_PROTOCOL_VERSION: 0x01,
   GET_KEYBOARD_VALUE: 0x02,
   DYNAMIC_KEYMAP_SET_KEYCODE: 0x05,
+  DYNAMIC_KEYMAP_MACRO_GET_COUNT: 0x0c,
+  DYNAMIC_KEYMAP_MACRO_GET_BUFFER_SIZE: 0x0d,
+  DYNAMIC_KEYMAP_MACRO_GET_BUFFER: 0x0e,
+  DYNAMIC_KEYMAP_MACRO_SET_BUFFER: 0x0f,
   DYNAMIC_KEYMAP_GET_LAYER_COUNT: 0x11,
   DYNAMIC_KEYMAP_GET_BUFFER: 0x12,
   VIAL_PREFIX: 0xfe,
@@ -33,7 +39,32 @@ const VIAL = {
   UNLOCK_START: 0x06,
   UNLOCK_POLL: 0x07,
   LOCK: 0x08,
+  QMK_SETTINGS_QUERY: 0x09,
+  QMK_SETTINGS_GET: 0x0a,
+  QMK_SETTINGS_SET: 0x0b,
+  QMK_SETTINGS_RESET: 0x0c,
+  DYNAMIC_ENTRY_OP: 0x0d,
 } as const;
+/* Sub-operations of DYNAMIC_ENTRY_OP (quantum/vial.h) */
+const ENTRY = {
+  COUNTS: 0x00,
+  TAP_DANCE_GET: 0x01,
+  TAP_DANCE_SET: 0x02,
+  COMBO_GET: 0x03,
+  COMBO_SET: 0x04,
+  KEY_OVERRIDE_GET: 0x05,
+  KEY_OVERRIDE_SET: 0x06,
+} as const;
+const CHUNK = 28; // data bytes per buffer request
+
+export type EntryCounts = { tapDance: number; combo: number; keyOverride: number; altRepeat: number };
+/* vial_tap_dance_entry_t */
+export type TapDance = { onTap: number; onHold: number; onDoubleTap: number; onTapHold: number; tappingTerm: number };
+/* vial_combo_entry_t: up to 4 keys (0 = unused) and what they produce */
+export type Combo = { keys: [number, number, number, number]; output: number };
+
+const u16 = (r: ArrayLike<number>, i: number) => r[i] | (r[i + 1] << 8);
+const le16 = (v: number) => [v & 0xff, (v >> 8) & 0xff];
 /* Sub-command of GET_KEYBOARD_VALUE: the state of every switch */
 const SWITCH_MATRIX_STATE = 0x03;
 /* Vial counts this many 100 ms ticks of the unlock keys held (quantum/vial.c) */
@@ -86,6 +117,7 @@ class ViaKeyboard {
   protocolVersion = 0;
   vialProtocol = -1;
   layerCount = 0;
+  vialUid: bigint | undefined;
 
   private queue: Promise<unknown> = Promise.resolve();
   private keymapCache: number[][] | undefined; // Kaleidoscope codes, [layer][grid index], as last read/written
@@ -184,6 +216,8 @@ class ViaKeyboard {
           .map(b => b.toString(16).padStart(2, "0"))
           .join("");
         this.serialNumber = `via-${uid}`;
+        // .vil files carry it as a little-endian uint64
+        this.vialUid = Array.from(vial.slice(4, 12)).reduceRight((acc, b) => (acc << BigInt(8)) | BigInt(b), BigInt(0));
       }
       if (!this.serialNumber) {
         // Plain VIA has no unique id; the USB serial (QMK sets one) is the next best thing
@@ -281,6 +315,164 @@ class ViaKeyboard {
       for (let b = 0; b < bytesPerRow; b += 1) value = (value << 8) | r[start + b];
       return Array.from({ length: matrixCols }, (__, col) => ((value >> col) & 1) === 1);
     });
+  };
+
+  /* ---------- raw QMK keymap (import / export) ---------- */
+
+  /** The whole keymap as QMK codes, [layer][matrix row][matrix col]. */
+  getQmkKeymap = (): Promise<number[][][]> => this.readQmkKeymap();
+
+  /** Writes a QMK keymap, only the keys that differ. Returns how many were written. */
+  setQmkKeymap = async (target: number[][][]): Promise<number> => {
+    const current = await this.readQmkKeymap();
+    let written = 0;
+    for (let l = 0; l < Math.min(this.layerCount, target.length); l += 1) {
+      for (let r = 0; r < this.layout.matrixRows; r += 1) {
+        for (let c = 0; c < this.layout.matrixCols; c += 1) {
+          const q = target[l]?.[r]?.[c];
+          // eslint-disable-next-line no-continue
+          if (q === undefined || q < 0 || q === current[l][r][c]) continue;
+          // eslint-disable-next-line no-await-in-loop
+          await this.send([CMD.DYNAMIC_KEYMAP_SET_KEYCODE, l, r, c, q >> 8, q & 0xff]);
+          written += 1;
+        }
+      }
+    }
+    this.keymapCache = undefined;
+    return written;
+  };
+
+  /* ---------- macros ---------- */
+
+  macroCount = async (): Promise<number> => (await this.send([CMD.DYNAMIC_KEYMAP_MACRO_GET_COUNT]))[1];
+
+  macroBufferSize = async (): Promise<number> => {
+    const r = await this.send([CMD.DYNAMIC_KEYMAP_MACRO_GET_BUFFER_SIZE]);
+    return (r[1] << 8) | r[2];
+  };
+
+  private readMacroBuffer = async (size: number): Promise<Uint8Array> => {
+    const buffer = new Uint8Array(size);
+    for (let off = 0; off < size; off += CHUNK) {
+      const n = Math.min(CHUNK, size - off);
+      // eslint-disable-next-line no-await-in-loop
+      const r = await this.send([CMD.DYNAMIC_KEYMAP_MACRO_GET_BUFFER, off >> 8, off & 0xff, n]);
+      buffer.set(r.slice(4, 4 + n), off);
+    }
+    return buffer;
+  };
+
+  readMacros = async (): Promise<{ macros: Macro[]; size: number }> => {
+    const [count, size] = [await this.macroCount(), await this.macroBufferSize()];
+    if (count === 0 || size === 0) return { macros: [], size };
+    return { macros: decodeMacros(await this.readMacroBuffer(size), count), size };
+  };
+
+  /**
+   * Writes every macro. Vial only accepts this once unlocked, and a locked keyboard ignores the write
+   * without saying so, so the buffer is read back and compared.
+   */
+  writeMacros = async (macros: Macro[]) => {
+    const size = await this.macroBufferSize();
+    const next = encodeMacros(macros, size);
+    const current = await this.readMacroBuffer(size);
+    for (let off = 0; off < size; off += CHUNK) {
+      const n = Math.min(CHUNK, size - off);
+      const part = next.slice(off, off + n);
+      // eslint-disable-next-line no-continue
+      if (part.every((b, i) => b === current[off + i])) continue;
+      // eslint-disable-next-line no-await-in-loop
+      await this.send([CMD.DYNAMIC_KEYMAP_MACRO_SET_BUFFER, off >> 8, off & 0xff, n, ...part]);
+    }
+    const check = await this.readMacroBuffer(size);
+    if (!check.every((b, i) => b === next[i])) throw new ViaError("The keyboard did not store the macros (is it unlocked?)");
+  };
+
+  /* ---------- tap dance, combos, key overrides ---------- */
+
+  entryCounts = async (): Promise<EntryCounts> => {
+    if (!this.hasVialLock) return { tapDance: 0, combo: 0, keyOverride: 0, altRepeat: 0 };
+    const r = await this.send([CMD.VIAL_PREFIX, VIAL.DYNAMIC_ENTRY_OP, ENTRY.COUNTS]);
+    return { tapDance: r[0], combo: r[1], keyOverride: r[2], altRepeat: r[3] };
+  };
+
+  private entry = async (op: number, index: number, payload: number[] = []) => {
+    const r = await this.send([CMD.VIAL_PREFIX, VIAL.DYNAMIC_ENTRY_OP, op, index, ...payload]);
+    if (r[0] !== 0) throw new ViaError(`Vial refused entry ${index} (status ${r[0]})`);
+    return r;
+  };
+
+  getTapDance = async (i: number): Promise<TapDance> => {
+    const r = await this.entry(ENTRY.TAP_DANCE_GET, i);
+    return { onTap: u16(r, 1), onHold: u16(r, 3), onDoubleTap: u16(r, 5), onTapHold: u16(r, 7), tappingTerm: u16(r, 9) };
+  };
+
+  setTapDance = async (i: number, td: TapDance) => {
+    await this.entry(ENTRY.TAP_DANCE_SET, i, [
+      ...le16(td.onTap),
+      ...le16(td.onHold),
+      ...le16(td.onDoubleTap),
+      ...le16(td.onTapHold),
+      ...le16(td.tappingTerm),
+    ]);
+  };
+
+  getCombo = async (i: number): Promise<Combo> => {
+    const r = await this.entry(ENTRY.COMBO_GET, i);
+    return { keys: [u16(r, 1), u16(r, 3), u16(r, 5), u16(r, 7)], output: u16(r, 9) };
+  };
+
+  setCombo = async (i: number, combo: Combo) => {
+    await this.entry(ENTRY.COMBO_SET, i, [...combo.keys.flatMap(le16), ...le16(combo.output)]);
+  };
+
+  /** Key overrides are only carried through backups: the raw 10-byte entry. */
+  getKeyOverrideRaw = async (i: number): Promise<number[]> =>
+    Array.from((await this.entry(ENTRY.KEY_OVERRIDE_GET, i)).slice(1, 11));
+
+  setKeyOverrideRaw = async (i: number, raw: number[]) => {
+    await this.entry(ENTRY.KEY_OVERRIDE_SET, i, raw.slice(0, 10));
+  };
+
+  /* ---------- QMK settings ---------- */
+
+  /** qsids the keyboard has (and this app knows), in order. */
+  supportedSettings = async (): Promise<number[]> => {
+    if (!this.hasVialLock) return [];
+    const found = new Set<number>();
+    let cur = 0;
+    for (let page = 0; page < 16 && cur !== 0xffff; page += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const r = await this.send([CMD.VIAL_PREFIX, VIAL.QMK_SETTINGS_QUERY, ...le16(cur)]);
+      const before = cur;
+      for (let i = 0; i + 1 < r.length; i += 2) {
+        const qsid = u16(r, i);
+        if (qsid === 0xffff) {
+          cur = 0xffff;
+          break;
+        }
+        found.add(qsid);
+        cur = Math.max(cur, qsid);
+      }
+      if (cur === before) break; // nothing new: stop rather than loop
+    }
+    return [...found].filter(isKnownQsid).sort((a, b) => a - b);
+  };
+
+  getSetting = async (qsid: number): Promise<number> => {
+    const r = await this.send([CMD.VIAL_PREFIX, VIAL.QMK_SETTINGS_GET, ...le16(qsid)]);
+    if (r[0] !== 0) throw new ViaError(`Setting ${qsid} could not be read`);
+    return decodeSetting(qsid, r.slice(1));
+  };
+
+  setSetting = async (qsid: number, value: number) => {
+    const r = await this.send([CMD.VIAL_PREFIX, VIAL.QMK_SETTINGS_SET, ...le16(qsid), ...encodeSetting(qsid, value)]);
+    if (r[0] !== 0) throw new ViaError(`Setting ${qsid} was refused`);
+  };
+
+  /** Every setting back to the firmware's defaults. */
+  resetSettings = async () => {
+    await this.send([CMD.VIAL_PREFIX, VIAL.QMK_SETTINGS_RESET]);
   };
 
   /* ---------- keymap ---------- */

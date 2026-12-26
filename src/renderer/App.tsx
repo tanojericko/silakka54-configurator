@@ -31,6 +31,11 @@ import Header from "@Renderer/modules/NavigationMenu";
 import LayoutEditor from "@Renderer/views/LayoutEditor";
 import Preferences from "@Renderer/views/Preferences";
 import KeyTester from "@Renderer/views/KeyTester";
+import MacrosEditor from "@Renderer/views/MacrosEditor";
+import TapDanceEditor from "@Renderer/views/TapDanceEditor";
+import CombosEditor from "@Renderer/views/CombosEditor";
+import QmkSettingsEditor from "@Renderer/views/QmkSettingsEditor";
+import BackupView from "@Renderer/views/BackupView";
 
 import ToastMessage from "@Renderer/components/atoms/ToastMessage";
 import { IconPlug } from "@Renderer/components/atoms/icons";
@@ -80,8 +85,8 @@ function App() {
     init();
   }, []);
 
-  const startContext = () => setContextBar(true);
-  const cancelContext = () => setContextBar(false);
+  const startContext = useCallback(() => setContextBar(true), []);
+  const cancelContext = useCallback(() => setContextBar(false), []);
 
   const onKeyboardDisconnect = useCallback(() => {
     log.verbose("disconnecting keyboard");
@@ -191,7 +196,52 @@ function App() {
               />
             }
           />
+          <Route
+            path="/macros"
+            element={
+              <MacrosEditor
+                startContext={startContext}
+                cancelContext={cancelContext}
+                saveButtonRef={saveButtonRef}
+                discardChangesButtonRef={discardChangesButtonRef}
+              />
+            }
+          />
+          <Route
+            path="/tap-dance"
+            element={
+              <TapDanceEditor
+                startContext={startContext}
+                cancelContext={cancelContext}
+                saveButtonRef={saveButtonRef}
+                discardChangesButtonRef={discardChangesButtonRef}
+              />
+            }
+          />
+          <Route
+            path="/combos"
+            element={
+              <CombosEditor
+                startContext={startContext}
+                cancelContext={cancelContext}
+                saveButtonRef={saveButtonRef}
+                discardChangesButtonRef={discardChangesButtonRef}
+              />
+            }
+          />
+          <Route
+            path="/qmk-settings"
+            element={
+              <QmkSettingsEditor
+                startContext={startContext}
+                cancelContext={cancelContext}
+                saveButtonRef={saveButtonRef}
+                discardChangesButtonRef={discardChangesButtonRef}
+              />
+            }
+          />
           <Route path="/key-tester" element={<KeyTester />} />
+          <Route path="/backup" element={<BackupView />} />
           <Route path="/preferences" element={<Preferences toggleDarkMode={toggleDarkMode} />} />
         </Routes>
       </div>

@@ -95,6 +95,11 @@ class Device {
     return this.send(cmd, args);
   }
 
+  /** Forgets cached answers: after something else (a backup restore) changed the keyboard. */
+  forgetCache() {
+    this.memoryMap = new DeviceMap();
+  }
+
   static isDevice = (device: unknown): device is Device => device instanceof Device;
 }
 
