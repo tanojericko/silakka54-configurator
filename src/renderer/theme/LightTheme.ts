@@ -1,12 +1,10 @@
 import { DefaultTheme } from "styled-components";
 
-import BackgroundImageLight from "@Assets/light/lightBackground.png";
-import BackgroundImageLight2x from "@Assets/light/lightBackground-2x.png";
+import BackgroundImageLight from "@Assets/light/lightBackground.webp";
 import CheckedIconLight from "@Assets/dark/icon-check-animated.gif";
 import closeButton from "@Assets/light/X.svg";
 import IconPlusXS from "@Assets/light/plusIcon.svg";
 import mouseWheelBackground from "@Assets/light/mouseWheel.png";
-
 
 import bgTextures from "@Assets/light/bg-texture-with-lines.jpg";
 
@@ -35,7 +33,6 @@ const Light: DefaultTheme = {
   sidebarWidthSmall: Tokens.sizes.sidebarWidthSmall,
   body: {
     backgroundImage: BackgroundImageLight,
-    backgroundImage2x: BackgroundImageLight2x,
   },
   keyboardPicker: {
     keyColor: "#f3f3f3",

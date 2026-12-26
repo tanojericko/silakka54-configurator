@@ -11,7 +11,6 @@ declare module "styled-components" {
     sidebarWidthSmall: number;
     body: {
       backgroundImage: string;
-      backgroundImage2x: string;
     };
     keyboardPicker: {
       keyColor: string;

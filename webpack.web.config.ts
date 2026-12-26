@@ -48,13 +48,17 @@ class PwaPlugin {
         assets => {
           const { RawSource } = webpack.sources;
           const iconDir = path.resolve(__dirname, "src", "static", "pwa");
-          fs.readdirSync(iconDir).forEach(f => compilation.emitAsset(`pwa/${f}`, new RawSource(fs.readFileSync(path.join(iconDir, f)))));
+          fs.readdirSync(iconDir).forEach(f =>
+            compilation.emitAsset(`pwa/${f}`, new RawSource(fs.readFileSync(path.join(iconDir, f)))),
+          );
           compilation.emitAsset("manifest.webmanifest", new RawSource(JSON.stringify(MANIFEST, null, 2)));
           // The app code always; other files when small (assets now include the manifest and icons)
           const precache = [
             ...new Set(
               Object.keys(assets)
-                .filter(name => !name.endsWith(".map") && !name.endsWith(".LICENSE.txt") && name !== "index.html" && name !== "sw.js")
+                .filter(
+                  name => !name.endsWith(".map") && !name.endsWith(".LICENSE.txt") && name !== "index.html" && name !== "sw.js",
+                )
                 .filter(name => /\.(js|css)$/.test(name) || assets[name].size() <= PRECACHE_MAX_BYTES),
             ),
           ].sort();
@@ -63,7 +67,8 @@ class PwaPlugin {
             // a new version whenever any precached file changes (their names carry content hashes)
             .replace("__BUILD_VERSION__", createHash("sha1").update(precache.join("\n")).digest("hex").slice(0, 12))
             .replace('"__PRECACHE__"', JSON.stringify(JSON.stringify(precache)));
-          if (!sw.includes(precache[0] ?? "")) throw new Error("PwaPlugin: the precache placeholder is missing from src/web/sw.js");
+          if (!sw.includes(precache[0] ?? ""))
+            throw new Error("PwaPlugin: the precache placeholder is missing from src/web/sw.js");
           compilation.emitAsset("sw.js", new RawSource(sw));
         },
       );
@@ -74,14 +79,22 @@ class PwaPlugin {
 const config: Configuration & { devServer?: DevServerConfiguration } = {
   mode: "development",
   target: "web",
-  entry: "./src/renderer/index.tsx",
+  entry: { silakka54: "./src/renderer/index.tsx" },
   output: {
     path: path.resolve(__dirname, "dist-web"),
-    filename: "silakka54.[contenthash].js",
+    filename: "[name].[contenthash].js",
+    chunkFilename: "[name].[contenthash].js",
     publicPath: "auto",
     clean: true,
   },
   devtool: "source-map",
+  optimization: {
+    // Libraries in their own file: they rarely change, so browsers keep them cached across deploys
+    splitChunks: {
+      chunks: "all",
+      cacheGroups: { vendor: { test: /[\\/]node_modules[\\/]/, name: "vendor", chunks: "initial", priority: 10 } },
+    },
+  },
   module: {
     rules: [
       {
@@ -92,7 +105,11 @@ const config: Configuration & { devServer?: DevServerConfiguration } = {
       {
         test: /\.tsx?$/,
         exclude: /(node_modules|\.webpack)/,
-        use: { loader: "ts-loader", options: { transpileOnly: true } },
+        use: {
+          loader: "ts-loader",
+          // ES modules for webpack, so pages can load on demand (import()) and unused code is dropped
+          options: { transpileOnly: true, compilerOptions: { module: "ESNext", moduleResolution: "node" } },
+        },
       },
       {
         test: /\.css$/,
@@ -116,7 +133,7 @@ const config: Configuration & { devServer?: DevServerConfiguration } = {
         generator: { filename: "static/[name][hash][ext][query]" },
       },
       {
-        test: /\.(svg|png|mp4|gif|jpg)$/i,
+        test: /\.(svg|png|webp|mp4|gif|jpg)$/i,
         type: "asset/resource",
         generator: { filename: "static/[name][hash][ext][query]" },
       },

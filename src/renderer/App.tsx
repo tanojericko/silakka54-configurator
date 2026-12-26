@@ -15,7 +15,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
 import { Routes, Navigate, Route, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import { ThemeProvider } from "styled-components";
@@ -28,14 +28,6 @@ import Light from "@Renderer/theme/LightTheme";
 import Dark from "@Renderer/theme/DarkTheme";
 
 import Header from "@Renderer/modules/NavigationMenu";
-import LayoutEditor from "@Renderer/views/LayoutEditor";
-import Preferences from "@Renderer/views/Preferences";
-import KeyTester from "@Renderer/views/KeyTester";
-import MacrosEditor from "@Renderer/views/MacrosEditor";
-import TapDanceEditor from "@Renderer/views/TapDanceEditor";
-import CombosEditor from "@Renderer/views/CombosEditor";
-import QmkSettingsEditor from "@Renderer/views/QmkSettingsEditor";
-import BackupView from "@Renderer/views/BackupView";
 
 import ToastMessage from "@Renderer/components/atoms/ToastMessage";
 import { IconPlug } from "@Renderer/components/atoms/icons";
@@ -46,6 +38,17 @@ import "../api/keymap";
 import { useDevice } from "./DeviceContext";
 import DeviceManager from "./views/DeviceManager";
 import Device from "../api/comms/Device";
+
+/* Pages load the first time they are opened, so the first visit only downloads the Keyboard
+ * Manager. The installed app keeps every page for offline use (see PwaPlugin). */
+const LayoutEditor = lazy(() => import(/* webpackChunkName: "layout-editor" */ "@Renderer/views/LayoutEditor"));
+const Preferences = lazy(() => import(/* webpackChunkName: "settings" */ "@Renderer/views/Preferences"));
+const KeyTester = lazy(() => import(/* webpackChunkName: "key-tester" */ "@Renderer/views/KeyTester"));
+const MacrosEditor = lazy(() => import(/* webpackChunkName: "macros" */ "@Renderer/views/MacrosEditor"));
+const TapDanceEditor = lazy(() => import(/* webpackChunkName: "tap-dance" */ "@Renderer/views/TapDanceEditor"));
+const CombosEditor = lazy(() => import(/* webpackChunkName: "combos" */ "@Renderer/views/CombosEditor"));
+const QmkSettingsEditor = lazy(() => import(/* webpackChunkName: "qmk-settings" */ "@Renderer/views/QmkSettingsEditor"));
+const BackupView = lazy(() => import(/* webpackChunkName: "backup" */ "@Renderer/views/BackupView"));
 
 const store = Store.getStore();
 
@@ -164,87 +167,89 @@ function App() {
         discardChangesButtonRef={discardChangesButtonRef}
       />
       <div className="main-container">
-        <Routes>
-          <Route path="/" element={<Navigate to="/device-manager" />} />
-          <Route
-            path="/device-manager"
-            element={
-              <DeviceManager
-                connected={connected}
-                onConnect={onKeyboardConnect}
-                onDisconnect={onKeyboardDisconnect}
-                device={device.current}
-                darkMode={darkMode}
-                setLoading={setLoading}
-                restoredOk
-              />
-            }
-          />
-          <Route
-            path="/editor"
-            element={
-              <LayoutEditor
-                onDisconnect={onKeyboardDisconnect}
-                startContext={startContext}
-                cancelContext={cancelContext}
-                darkMode={darkMode}
-                setLoading={setLoading}
-                inContext={contextBar}
-                restoredOk
-                handleSetRestoredOk={() => undefined}
-                saveButtonRef={saveButtonRef}
-                discardChangesButtonRef={discardChangesButtonRef}
-              />
-            }
-          />
-          <Route
-            path="/macros"
-            element={
-              <MacrosEditor
-                startContext={startContext}
-                cancelContext={cancelContext}
-                saveButtonRef={saveButtonRef}
-                discardChangesButtonRef={discardChangesButtonRef}
-              />
-            }
-          />
-          <Route
-            path="/tap-dance"
-            element={
-              <TapDanceEditor
-                startContext={startContext}
-                cancelContext={cancelContext}
-                saveButtonRef={saveButtonRef}
-                discardChangesButtonRef={discardChangesButtonRef}
-              />
-            }
-          />
-          <Route
-            path="/combos"
-            element={
-              <CombosEditor
-                startContext={startContext}
-                cancelContext={cancelContext}
-                saveButtonRef={saveButtonRef}
-                discardChangesButtonRef={discardChangesButtonRef}
-              />
-            }
-          />
-          <Route
-            path="/qmk-settings"
-            element={
-              <QmkSettingsEditor
-                startContext={startContext}
-                cancelContext={cancelContext}
-                saveButtonRef={saveButtonRef}
-                discardChangesButtonRef={discardChangesButtonRef}
-              />
-            }
-          />
-          <Route path="/key-tester" element={<KeyTester />} />
-          <Route path="/backup" element={<BackupView />} />
-          <Route path="/preferences" element={<Preferences toggleDarkMode={toggleDarkMode} />} />
-        </Routes>
+        <Suspense fallback={null}>
+          <Routes>
+            <Route path="/" element={<Navigate to="/device-manager" />} />
+            <Route
+              path="/device-manager"
+              element={
+                <DeviceManager
+                  connected={connected}
+                  onConnect={onKeyboardConnect}
+                  onDisconnect={onKeyboardDisconnect}
+                  device={device.current}
+                  darkMode={darkMode}
+                  setLoading={setLoading}
+                  restoredOk
+                />
+              }
+            />
+            <Route
+              path="/editor"
+              element={
+                <LayoutEditor
+                  onDisconnect={onKeyboardDisconnect}
+                  startContext={startContext}
+                  cancelContext={cancelContext}
+                  darkMode={darkMode}
+                  setLoading={setLoading}
+                  inContext={contextBar}
+                  restoredOk
+                  handleSetRestoredOk={() => undefined}
+                  saveButtonRef={saveButtonRef}
+                  discardChangesButtonRef={discardChangesButtonRef}
+                />
+              }
+            />
+            <Route
+              path="/macros"
+              element={
+                <MacrosEditor
+                  startContext={startContext}
+                  cancelContext={cancelContext}
+                  saveButtonRef={saveButtonRef}
+                  discardChangesButtonRef={discardChangesButtonRef}
+                />
+              }
+            />
+            <Route
+              path="/tap-dance"
+              element={
+                <TapDanceEditor
+                  startContext={startContext}
+                  cancelContext={cancelContext}
+                  saveButtonRef={saveButtonRef}
+                  discardChangesButtonRef={discardChangesButtonRef}
+                />
+              }
+            />
+            <Route
+              path="/combos"
+              element={
+                <CombosEditor
+                  startContext={startContext}
+                  cancelContext={cancelContext}
+                  saveButtonRef={saveButtonRef}
+                  discardChangesButtonRef={discardChangesButtonRef}
+                />
+              }
+            />
+            <Route
+              path="/qmk-settings"
+              element={
+                <QmkSettingsEditor
+                  startContext={startContext}
+                  cancelContext={cancelContext}
+                  saveButtonRef={saveButtonRef}
+                  discardChangesButtonRef={discardChangesButtonRef}
+                />
+              }
+            />
+            <Route path="/key-tester" element={<KeyTester />} />
+            <Route path="/backup" element={<BackupView />} />
+            <Route path="/preferences" element={<Preferences toggleDarkMode={toggleDarkMode} />} />
+          </Routes>
+        </Suspense>
       </div>
     </ThemeProvider>
   );

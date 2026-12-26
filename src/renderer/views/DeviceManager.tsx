@@ -7,14 +7,13 @@ import CardDevice from "@Renderer/modules/DeviceManager/CardDevice";
 import NoDeviceFound from "@Renderer/modules/DeviceManager/noDeviceFound";
 
 // import Heading from "@Renderer/components/atoms/Heading";
-import { Button } from "@Renderer/components/atoms/Button";
 
 import SortableList, { SortableItem } from "react-easy-sort";
 import { arrayMoveImmutable } from "array-move";
 
 import { i18n } from "@Renderer/i18n";
 // import { i18n, refreshHardware } from "@Renderer/i18n";
-import { AnimatePresence, motion, useInView } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -59,11 +58,7 @@ const DeviceManager = (props: DeviceManagerProps) => {
   const [activeTab, setActiveTab] = useState<"all" | boolean>("all");
   const [open, setOpen] = useState(false);
   const [selectedDevice, setSelectedDevice] = useState(0);
-  const [showMainButtons, setShowMainButtons] = useState(false);
   const [animationLoadingDevice, setAnimationLoadingDevice] = useState(false);
-
-  const ref = useRef(null);
-  const isInView = useInView(ref);
 
   const delay = (ms: number) =>
     new Promise(res => {
@@ -204,12 +199,6 @@ const DeviceManager = (props: DeviceManagerProps) => {
     setTimeout(() => setAnimationLoadingDevice(false), 800);
   };
 
-  const scanDevicesButton = (
-    <Button variant="primary" size="sm" className="ml-3" onClick={scanDevices}>
-      {i18n.deviceManager.scanDevices}
-    </Button>
-  );
-
   const openDialog = (dev: Device) => {
     log.info(dev);
     setSelectedDevice(devicesList.findIndex((item: DeviceListType) => item.device === dev));
@@ -269,15 +258,6 @@ const DeviceManager = (props: DeviceManagerProps) => {
   }, [findKeyboards, scanned]);
 
   useEffect(() => {
-    // log.info("ref: ", ref.current);
-    if (isInView) {
-      setShowMainButtons(false);
-    } else {
-      setShowMainButtons(true);
-    }
-  }, [isInView, ref]);
-
-  useEffect(() => {
     if (!restoredOk) {
       toast.error(
         <ToastMessage
@@ -296,11 +276,7 @@ const DeviceManager = (props: DeviceManagerProps) => {
     <div className="h-full relative flex flex-col justify-center">
       <div className="px-3 h-full">
         <div className="view-wrapper--devices flex h-[inherit] flex-col">
-          <PageHeader
-            text="Keyboard Manager"
-            primaryButton={showMainButtons ? scanDevicesButton : null}
-            styles="pageHeaderFlatBottom"
-          />
+          <PageHeader text="Keyboard Manager" styles="pageHeaderFlatBottom" />
           {/* <div className="filterHeaderWrapper flex items-center justify-between pt-8 pb-3 mb-3 border-b-[1px] border-gray-100 dark:border-gray-600"> */}
           <div className="filterHeaderWrapper flex items-center justify-between pt-8 pb-3 mb-3">
             {/* // To be restored when we activate the persistence of the devices */}
@@ -410,7 +386,6 @@ const DeviceManager = (props: DeviceManagerProps) => {
               </div>
             )}
           </div>
-          <div ref={ref} className="h-px" />
         </div>
       </div>
 

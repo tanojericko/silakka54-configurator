@@ -1,12 +1,10 @@
 import { DefaultTheme } from "styled-components";
 
-import BackgroundImageDark from "@Assets/dark/darkBackground.png";
-import BackgroundImageDark2x from "@Assets/dark/darkBackground-2x.png";
+import BackgroundImageDark from "@Assets/dark/darkBackground.webp";
 import CheckedIconDark from "@Assets/dark/icon-check-animated.gif";
 import closeButton from "@Assets/dark/X.svg";
 import IconPlusXS from "@Assets/dark/plusIcon.svg";
 import mouseWheelBackgroundDark from "@Assets/dark/mouseWheel.png";
-
 
 import bgTextures from "@Assets/dark/bg-texture-with-lines.jpg";
 
@@ -35,7 +33,6 @@ const Dark: DefaultTheme = {
   sidebarWidthSmall: Tokens.sizes.sidebarWidthSmall,
   body: {
     backgroundImage: BackgroundImageDark,
-    backgroundImage2x: BackgroundImageDark2x,
   },
   keyboardPicker: {
     keyColor: "#252525",

@@ -15,6 +15,7 @@
  */
 
 import PageHeader from "./PageHeader";
-import { PageHeaderType } from "./Types";
+import type { PageHeaderType } from "./Types";
 
-export { PageHeader, PageHeaderType };
+export { PageHeader };
+export type { PageHeaderType };

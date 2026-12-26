@@ -75,8 +75,8 @@ module.exports = {
         },
       },
       backgroundImage: {
-        appDarkBackground: "url(@Assets/dark/darkBackground.png)",
-        appLightBackground: "url(@Assets/light/lightBackground.png)",
+        appDarkBackground: "url(@Assets/dark/darkBackground.webp)",
+        appLightBackground: "url(@Assets/light/lightBackground.webp)",
         linear: "linear-gradient(75deg,#FE007C,#6B14F6,#6B14F9,#FE007c)",
         linearButton: "linear-gradient(90deg, rgb(254, 0, 124) 0%, rgb(107, 20, 249) 100%)",
         configButton:
@@ -103,7 +103,7 @@ module.exports = {
         cardDeviceTextureLight: "url('@Assets/light/bg-texture-with-lines.jpg')",
         cardDeviceTextureDark: "url('@Assets/dark/bg-texture-with-lines.jpg')",
         // Photo from the Silakka54 repository (MIT, Squalius-cephalus)
-        cardSilakka54: "url('@Assets/base/devices/silakka54.png')",
+        cardSilakka54: "url('@Assets/base/devices/silakka54.webp')",
         bgCardOfflineLight:
           "linear-gradient(180deg, rgba(240, 240, 240, 0.60) 1.33%, rgba(240, 240, 240, 0.00) 51.04%, rgba(240, 240, 245, 0.35) 100%), linear-gradient(rgba(30, 30, 55, 0.20), rgba(30, 30, 55, 0.20))",
         bgCardOfflineDark:

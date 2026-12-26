@@ -36,7 +36,7 @@ import { Button } from "@Renderer/component/Button";
 import { i18n } from "@Renderer/i18n";
 import Keymap from "../../../api/keymap";
 import Store from "../../utils/Store";
-import { version } from "../../../../package.json";
+import packageJson from "../../../../package.json";
 import { LangOptions } from "../KeyPickerKeyboard/KeyPickerLanguage";
 
 const GeneralSettingsWrapper = Styled.div`
@@ -154,7 +154,7 @@ const GeneralSettings = ({ selectDarkMode, darkMode }: GeneralSettingsProps) => 
       <Card className="mt-3 max-w-2xl mx-auto" variant="default">
         <CardHeader>
           <CardTitle variant="default">
-            <IconVersion /> About <span className="text-lg font-thin">{version}</span>
+            <IconVersion /> About <span className="text-lg font-thin">{packageJson.version}</span>
           </CardTitle>
           <CardDescription className="mt-1">
             A web configurator for the Silakka54, built on Bazecor (GPL-3.0). Not affiliated with Dygma.
