@@ -20,7 +20,7 @@ const English = {
   language: "English",
   errors: {
     deviceDisconnected: "Keyboard disconnected",
-    deviceDisconnectedContent: "The device was disconnected from bazecor!",
+    deviceDisconnectedContent: "The keyboard was unplugged or restarted.",
     invalidLayerFile: "Not a valid Layer file",
     invalidMacroFile: "Not a valid Macro file",
     tooManyMacros: "Too many macros!",
@@ -519,7 +519,7 @@ const English = {
     },
     oldMacroModal: {
       title: "Update your macros",
-      body: "The macros in your layout need to be updated to work on this Bazecor version.",
+      body: "The macros in your layout need to be updated to work with this configurator.",
       body2: "Please note that the updated macro codes won't work until you flash the new firmware",
       cancelButton: "Cancel",
       applyButton: "Update Macros",

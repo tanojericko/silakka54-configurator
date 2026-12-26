@@ -34,6 +34,7 @@ import {
   IconNavBackup,
   IconNavCombos,
   IconNavKeyOverride,
+  IconNavFirmware,
   IconNavTapDance,
   IconNavTuning,
 } from "@Renderer/components/atoms/icons/NavIcons";
@@ -128,6 +129,19 @@ function NavigationMenu(props: NavigationMenuProps) {
                 showNotif={false}
                 buttonText={i18n.deviceManager.title}
                 icoSVG={<IconHome />}
+                disabled={false}
+              />
+            </Link>
+            <Link
+              to="/firmware"
+              onClick={linkHandler}
+              className={`list-link flex hover:no-underline ${loading ? "disabled pointer-events-none" : ""}`}
+            >
+              <NavigationButton
+                selected={currentPage === "/firmware"}
+                showNotif={false}
+                buttonText="Firmware"
+                icoSVG={<IconNavFirmware />}
                 disabled={false}
               />
             </Link>

@@ -26,6 +26,7 @@ const RESET_TIMEOUT_MS = 20000;
 const CMD = {
   GET_PROTOCOL_VERSION: 0x01,
   GET_KEYBOARD_VALUE: 0x02,
+  BOOTLOADER_JUMP: 0x0b,
   DYNAMIC_KEYMAP_SET_KEYCODE: 0x05,
   DYNAMIC_KEYMAP_RESET: 0x06,
   DYNAMIC_KEYMAP_MACRO_GET_COUNT: 0x0c,
@@ -356,6 +357,20 @@ class ViaKeyboard {
   resetDynamicKeymap = async () => {
     await this.send([CMD.DYNAMIC_KEYMAP_RESET], RESET_TIMEOUT_MS);
     this.keymapCache = undefined;
+  };
+
+  /**
+   * Restarts the half on USB as its UF2 drive (RPI-RP2), for a firmware update. Vial only does this
+   * when unlocked (quantum/via.c, id_bootloader_jump); either way it echoes the command, so the
+   * caller checks the unlock first and sees it work when the keyboard disconnects.
+   */
+  jumpToBootloader = async () => {
+    try {
+      await this.send([CMD.BOOTLOADER_JUMP]);
+    } catch (e) {
+      // it may already be gone
+      log.verbose("bootloader jump: no reply", e);
+    }
   };
 
   /** Empties every macro. */

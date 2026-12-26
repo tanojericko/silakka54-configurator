@@ -16,7 +16,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
-import { Routes, Navigate, Route, useNavigate } from "react-router-dom";
+import { Routes, Navigate, Route, useNavigate, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 import { ThemeProvider } from "styled-components";
 import { ipcRenderer } from "electron";
@@ -49,6 +49,7 @@ const TapDanceEditor = lazy(() => import(/* webpackChunkName: "tap-dance" */ "@R
 const KeyOverridesEditor = lazy(() => import(/* webpackChunkName: "key-overrides" */ "@Renderer/views/KeyOverridesEditor"));
 const CombosEditor = lazy(() => import(/* webpackChunkName: "combos" */ "@Renderer/views/CombosEditor"));
 const QmkSettingsEditor = lazy(() => import(/* webpackChunkName: "qmk-settings" */ "@Renderer/views/QmkSettingsEditor"));
+const FirmwareUpdate = lazy(() => import(/* webpackChunkName: "firmware" */ "@Renderer/views/FirmwareUpdate"));
 const BackupView = lazy(() => import(/* webpackChunkName: "backup" */ "@Renderer/views/BackupView"));
 
 const store = Store.getStore();
@@ -73,6 +74,9 @@ function App() {
 
   const { state, dispatch } = useDevice();
   const navigate = useNavigate();
+  const location = useLocation();
+  const page = useRef(location.pathname);
+  page.current = location.pathname;
   const device: React.MutableRefObject<Device | null> = useRef(null);
 
   useEffect(() => {
@@ -98,7 +102,8 @@ function App() {
     setConnected(false);
     device.current = null;
     setPages({});
-    navigate("/device-manager");
+    // the firmware guide stays up: restarting into update mode unplugs the keyboard on purpose
+    if (page.current !== "/firmware") navigate("/device-manager");
   }, [navigate]);
 
   const onKeyboardConnect = async (currentDevice: Device): Promise<void> => {
@@ -259,6 +264,7 @@ function App() {
             />
             <Route path="/key-tester" element={<KeyTester />} />
             <Route path="/backup" element={<BackupView />} />
+            <Route path="/firmware" element={<FirmwareUpdate connected={connected} />} />
             <Route path="/preferences" element={<Preferences toggleDarkMode={toggleDarkMode} />} />
           </Routes>
         </Suspense>

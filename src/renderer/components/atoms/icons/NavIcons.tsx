@@ -48,6 +48,15 @@ export const IconNavKeyOverride = () => (
   </Nav>
 );
 
+/* A chip with an arrow down into it: firmware update */
+export const IconNavFirmware = () => (
+  <Nav>
+    <rect x="11" y="17" width="20" height="17" rx="2" />
+    <path d="M15 34v3M21 34v3M27 34v3M15 14v3M27 14v3" />
+    <path d="M21 5v14M16.5 14.5 21 19l4.5-4.5" />
+  </Nav>
+);
+
 /* Sliders: QMK settings */
 export const IconNavTuning = () => (
   <Nav>
